@@ -1,6 +1,6 @@
 # Release procedure — 2.0.0
 
-This is a release-preparation build, not a published release. RC1 passed eight owner-reported tests on a Pixel 8a running FolkPatch. Verify the exact 2.0.0 ZIP before distribution. Do not claim Magisk, KernelSU or standalone APatch testing. The owner must select a license before distributing source publicly; no license is granted by this file.
+This is a release-preparation build, not a published release. RC1 passed eight owner-reported tests on a Pixel 8a running FolkPatch. Verify the exact 2.0.0 ZIP before distribution. Do not claim Magisk, KernelSU or standalone APatch testing. Source licensed under Apache-2.0; see LICENSE. Owner-reported device acceptance: 10/10 passed on Pixel 8a running FolkPatch, including upgrade/configuration preservation, WebUI/integrity monitoring, backup/restore, automatic profiles/trusted devices, emergency disable/removal, reenable/reboot restoration, AFWall+ compatibility, Wonhee routing/migration, sampled IP/DNS leak checks, and RCS/Wi-Fi calling. This is device-specific acceptance, not universal compatibility or continuous protection proof.
 
 ## Device release gate
 
@@ -22,11 +22,11 @@ After reenabling, repeat the eight RC1 tests: upgrade/configuration, WebUI/audit
 
 Run `python3 tests/test_controller.py`, `node --check module/webroot/app.js`, `python3 tools/build.py`. Verify `cd dist && sha256sum -c YS-Hardening-v2.0.0.zip.sha256`. CI runs host tests and produces artifacts, not device tests. Review the repository migration before merging. Never publish logs, saved configuration or private network identifiers.
 
-After license selection, device gate completion and reviewed branch merge, create a draft release from the exact verified main commit. Example from a clean main checkout:
+After reviewing the Apache-2.0 license, completed device gate and reviewed branch merge, create a draft release from the exact verified main commit. Example from a clean main checkout:
 
 ```sh
 python3 tools/build.py
-gh release create v2.0.0 dist/YS-Hardening-v2.0.0.zip dist/YS-Hardening-v2.0.0.zip.sha256 --draft --target "$(git rev-parse HEAD)" --title 'YS Hardening 2.0.0' --notes-file RELEASE-NOTES.md
+gh release create v2.0.0 dist/YS-Hardening-v2.0.0.zip dist/YS-Hardening-v2.0.0.zip.sha256 LICENSE --draft --target "$(git rev-parse HEAD)" --title 'YS Hardening 2.0.0' --notes-file RELEASE-NOTES.md
 ```
 
 Check assets and the tag, then publish in GitHub. Repository visibility and licensing are owner-controlled. The manifest at `update.json` becomes accessible to unauthenticated managers only when the repository is public. Check all URLs after publication and compare the downloaded asset checksum to the verified ZIP. For future releases, publish and verify the ZIP before advancing the manifest. The manager, not the module or WebUI, performs update checks. Do not include credentials in module files.
@@ -37,4 +37,4 @@ Extract the source archive into a directory separate from your clone. Clone the 
 
 ## Host verification performed for this delivery
 
-Eight simulated controller integration suites passed (including stop and refusal of unexpected rules), shell and JavaScript syntax passed, and the module ZIP verified. Compared all 36 module entries against the accepted RC1 package: only README.txt, module.prop, customize.sh, the version output in control.sh and the version label in webroot/index.html changed. The migration was exercised against a synthetic flat v1.8.0 git checkout and rebuilt the same module checksum. No actual remote changes or v2.0.0 Android execution were performed.
+Eight simulated controller integration suites passed (including stop and refusal of unexpected rules), shell and JavaScript syntax passed, and the module ZIP verified. Compared all 36 module entries against the accepted RC1 package: only README.txt, module.prop, customize.sh, the version output in control.sh and the version label in webroot/index.html changed. The migration was exercised against a synthetic flat v1.8.0 git checkout and rebuilt the same module checksum. These host checks preceded the owner's subsequent successful v2.0.0 Android acceptance and release branch push.
