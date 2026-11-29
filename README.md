@@ -1,3 +1,7 @@
+# Compatibility beta notice
+
+This branch targets v2.1.0 Beta 1. See [COMPATIBILITY-BETA.md](COMPATIBILITY-BETA.md) for manager-specific installation and test instructions. The original v2.0.0 documentation below describes the stable release, not verified compatibility of this beta.
+
 # YS Hardening
 
 **Yooshastan Studios · Independent inbound firewall hardening for rooted Android**
