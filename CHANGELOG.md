@@ -3,7 +3,7 @@
 - Freeze RC1 firewall templates, controller logic, profile selection, monitor and WebUI behavior.
 - Update module version to 2.0.0 (20000) and prepare manager update metadata.
 - Document recovery, device verification, supported environments and publication steps.
-- RC1 passed all eight owner-reported acceptance checks on FolkPatch. Final v2.0.0 device checks and public release are pending.
+- RC1 passed all eight owner-reported acceptance checks on FolkPatch. Owner-reported device acceptance: 10/10 passed on Pixel 8a running FolkPatch, including upgrade/configuration preservation, WebUI/integrity monitoring, backup/restore, automatic profiles/trusted devices, emergency disable/removal, reenable/reboot restoration, AFWall+ compatibility, Wonhee routing/migration, sampled IP/DNS leak checks, and RCS/Wi-Fi calling. This is device-specific acceptance, not universal compatibility or continuous protection proof. Public release pending.
 - No new firewall restrictions, LSPosed dependency, early-boot guarantee or added root-manager support.
 
 # v1.9.0-rc1
