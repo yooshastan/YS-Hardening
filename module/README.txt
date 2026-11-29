@@ -1,3 +1,9 @@
+YS Hardening v2.2.0 RC1 — Advanced protection preview
+
+See ADVANCED-BETA.md in the source repository for the new options, limitations, and rollback procedure. New custom configuration fields are not readable by older releases; save the v2.1 config separately before enabling them. New lifecycle toggles are opt-in.
+
+Historical v2.0 documentation follows.
+
 # YS Hardening
 
 **Yooshastan Studios · Independent inbound firewall hardening for rooted Android**

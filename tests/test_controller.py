@@ -39,9 +39,9 @@ class Controller(unittest.TestCase):
     self.bin=self.root/'bin';self.bin.mkdir();self.state=self.root/'state';self.net=self.root/'network';self.net.write_text(WIFI)
     self.env=dict(os.environ,YS_MOCK=str(self.root)); mock=self.bin/'netfilter';mock.write_text(MOCK);mock.chmod(0o755)
     for name in ('iptables','ip6tables','iptables-restore','ip6tables-restore'): (self.bin/name).symlink_to(mock)
-    for name,script in {'id':'echo 0','getenforce':'echo Enforcing','dumpsys':f'cat "{self.net}"'}.items():
+    for name,script in {'id':'echo 0','getenforce':'echo Enforcing','getprop':'echo "${YS_BOOT_COMPLETED:-0}"','dumpsys':f'cat "{self.net}"'}.items():
         p=self.bin/name;p.write_text('#!/bin/sh\n'+script+'\n');p.chmod(0o755)
-    p=self.m/'control.sh';s=p.read_text().replace('PATH=/system/bin:/system/xbin',f'PATH={self.bin}:/usr/bin:/bin').replace('/data/adb/ys_hardening_state',str(self.state)).replace('/dev/.ys-hardening-lock',str(self.root/'lock')).replace('/dev/.ys-hardening-monitor',str(self.root/'monitor')).replace('/system/bin/iptables',str(self.bin/'iptables')).replace('/system/bin/ip6tables',str(self.bin/'ip6tables'))
+    p=self.m/'control.sh';s=p.read_text().replace('PATH=/system/bin:/system/xbin',f'PATH={self.bin}:/usr/bin:/bin').replace('/data/adb/ys_hardening_state',str(self.state)).replace('/dev/.ys-hardening-lock',str(self.root/'lock')).replace('/dev/.ys-hardening-monitor',str(self.root/'monitor')).replace('/dev/.ys-hardening-repair-count',str(self.root/'repair-count')).replace('/dev/.ys-hardening-$worker',str(self.root)+'/$worker').replace('/system/bin/getprop',str(self.bin/'getprop')).replace('/system/bin/iptables',str(self.bin/'iptables')).replace('/system/bin/ip6tables',str(self.bin/'ip6tables'))
     # Do not launch a real background daemon in host simulation.
     s=s.replace('start_monitor(){ /system/bin/sh "$MODDIR/monitor.sh" </dev/null >/dev/null 2>&1 & }','start_monitor(){ :; }');s=s.replace('start_audit(){ /system/bin/sh "$MODDIR/audit.sh" </dev/null >/dev/null 2>&1 & }','start_audit(){ :; }');p.write_text(s)
     p=self.m/'webui.sh';p.write_text(p.read_text().replace('/system/bin/sh','/bin/sh'))
@@ -73,6 +73,19 @@ class Controller(unittest.TestCase):
     self.net.write_text(WIFI.replace('12:34:56:78:9a:bc','12:34:56:78:9a:bd'));self.runctl('auto-tick');self.check('public')
     self.net.write_text(CELL);self.runctl('auto-tick');self.check('cellular');self.net.write_text(WIFI);self.runctl('auto-tick');self.check('home')
     self.net.write_text(WIFI.replace('&IS_VALIDATED',''));self.runctl('auto-tick');self.check('public');self.runctl('auto','off');self.check('public')
+ def test_network_type_and_fingerprint_regression(self):
+    import hashlib
+    # A large connectivity dump must stay in a file, and the SSID may contain a pipe.
+    self.net.write_text('unrelated diagnostic line\n'*10000+WIFI.replace('TEST_WIFI','TEST|WIFI'))
+    self.runctl('apply');self.runctl('auto','on');out=self.runctl('status')
+    self.assertIn('detected=wifi\n',out);self.assertIn('fingerprint_available=yes\n',out);self.assertIn('target=public\n',out)
+    self.runctl('network','enroll');self.check('home')
+    expected=hashlib.sha256(b'"TEST|WIFI", BSSID: 12:34:56:78:9a:bc|192.168.1.1').hexdigest()
+    self.assertIn('network='+expected+'\n',(self.state/'config').read_text())
+    self.net.write_text(WIFI.replace('&IS_VALIDATED',''));self.runctl('auto-tick');out=self.runctl('status');self.assertIn('detected=wifi\n',out);self.assertIn('fingerprint_available=no\n',out);self.check('public')
+    self.net.write_text(CELL);self.runctl('auto-tick');self.assertIn('detected=cellular\n',self.runctl('status'));self.check('cellular')
+    self.net.write_text('');self.runctl('auto-tick');self.assertIn('detected=unknown\n',self.runctl('status'));self.check('public')
+    (self.bin/'dumpsys').write_text('#!/bin/sh\nexit 1\n');self.assertIn('detected=unknown\n',self.runctl('status'));self.check('public')
  def test_partial_and_mismatch(self):
     self.runctl('apply');(self.root/'fail6').touch();self.runctl('profile','public',ok=False)
     self.assertTrue((self.state/'pending').exists());self.assertEqual(len(self.rules(4)),19);self.assertEqual(len(self.rules(6)),17)
@@ -92,4 +105,85 @@ class Controller(unittest.TestCase):
     (self.root/'fail6').unlink();self.runctl('apply');self.check('public');self.runctl('restore-config');self.check('home')
  def test_baseline_preserved(self):
     self.runctl('apply');self.check('home')
+ def test_multiple_networks_and_forget(self):
+    self.runctl('apply');self.runctl('auto','on');self.runctl('network','enroll');self.check('home')
+    other=WIFI.replace('12:34:56:78:9a:bc','12:34:56:78:9a:bd');self.net.write_text(other);self.runctl('auto-tick');self.check('public');self.runctl('network','enroll');self.check('home')
+    self.assertIn('network_count=2',self.runctl('status'));self.net.write_text(WIFI);self.runctl('auto-tick');self.check('home')
+    self.runctl('network','forget');self.check('public');self.net.write_text(other);self.runctl('auto-tick');self.check('home');self.runctl('network','clear');self.check('public')
+ def test_service_scope_and_deny_priority(self):
+    self.runctl('apply');self.runctl('service','add','192.168.1.20','tcp','8080',ok=False);self.runctl('device','add','192.168.1.20');self.runctl('device','add','fd00::20');self.runctl('service','add','192.168.1.20','tcp','8080',script='webui.sh');self.runctl('service','add','fd00::20','udp','9999')
+    self.runctl('policy','add','home','wlan','tcp','8080');r=self.rules(4);deny=next(i for i,x in enumerate(r) if '--dport 8080' in x and x.endswith('DROP'));grant=next(i for i,x in enumerate(r) if '--dport 8080' in x and x.endswith('RETURN'));self.assertLess(deny,grant)
+    self.assertTrue(any('-s fd00::20/128 -i wlan+' in x and '--dport 9999' in x for x in self.rules(6)));self.assertIn('integrity=pass',self.runctl('status'))
+    self.runctl('policy','add','public','eth','udp','9999');self.runctl('profile','public');self.assertTrue(any('-i eth+' in x and '--dport 9999' in x and x.endswith('DROP') for x in self.rules(4)));self.assertFalse(any('--dport 8080' in x for x in self.rules(4)))
+    self.runctl('profile','home');self.runctl('device','remove','192.168.1.20');self.assertFalse(any('--dport 8080' in x and x.endswith('RETURN') for x in self.rules(4)))
+    self.runctl('policy','remove','home','wlan','tcp','8080');self.runctl('device','remove','fd00::20');self.check('home')
+ def test_invalid_service_policy(self):
+    self.runctl('apply');old=self.rules(4)
+    for args in [('policy','add','home','wlan','udp','68'),('policy','add','home','all','tcp','8080'),('policy','add','home','wlan','tcp','65536'),('policy','add','home','wlan','tcp','08080'),('policy','add','home','wlan','udp','8080;id'),('service','add','192.168.1.20','tcp','8080')]:self.runctl(*args,ok=False,script='webui.sh')
+    self.assertEqual(old,self.rules(4));self.check('home')
+ def drop_hook(self,f=4):
+    p=self.root/f'rules{f}';p.write_text(p.read_text().replace('-A INPUT -i wlan+ -j YS_AFW_IN\n',''))
+ def test_missing_hook_budget_and_refusal(self):
+    self.runctl('apply');self.drop_hook();self.assertIn('missing4=1',self.runctl('status'));self.assertIn('integrity=attention',self.runctl('status'));self.runctl('repair-tick');self.assertIn('missing4=1',self.runctl('status'))
+    self.runctl('repair','on',ok=False);self.runctl('watch','on');self.runctl('repair','on')
+    for i in range(3):
+        self.runctl('repair-tick');self.check('home');self.drop_hook()
+    self.runctl('repair-tick',ok=False);self.assertIn('missing4=1',self.runctl('status'));self.runctl('apply');self.check('home')
+    p=self.root/'rules4';p.write_text(p.read_text()+'-A INPUT -i wlan+ -j YS_AFW_IN\n');old=p.read_bytes();self.runctl('repair-tick',ok=False);self.assertEqual(p.read_bytes(),old)
+ def test_missing_chain_and_partial_stop(self):
+    self.runctl('apply');self.runctl('watch','on');self.runctl('repair','on');p=self.root/'rules4';p.write_text('\n'.join(x for x in p.read_text().splitlines() if 'YS_AFW_IN' not in x)+'\n');self.runctl('repair-tick');self.check('home');self.drop_hook();self.runctl('stop');self.assertFalse(self.rules(4));self.assertFalse(self.rules(6))
+ def test_earlier_boot_profile_and_reconcile(self):
+    self.runctl('apply');self.runctl('early-apply');self.check('home');self.runctl('early','on');self.runctl('early-apply');self.assertEqual(self.rules(4),(MODULE/'cellular4.txt').read_text().splitlines());self.assertIn('profile=home',self.runctl('status'));self.runctl('apply');self.check('home');self.env['YS_BOOT_COMPLETED']='1';self.runctl('early-apply',ok=False);self.check('home')
+ def test_policy_backup_partial_and_order_observation(self):
+    self.runctl('apply');self.runctl('policy','add','home','wlan','udp','9999');self.runctl('backup');self.runctl('policy','remove','home','wlan','udp','9999');self.check('home');(self.root/'fail6').touch();self.runctl('restore-config',ok=False);(self.root/'fail6').unlink();self.runctl('apply');self.check('home');self.runctl('restore-config');self.assertIn('deny=home,wlan,udp,9999',self.runctl('status'))
+    p=self.root/'rules4';lines=p.read_text().splitlines();lines.insert(2,'-A INPUT -j afwall-input');p.write_text('\n'.join(lines)+'\n');self.assertRegex(self.runctl('status'),r'preceding4=[1-9]');self.runctl('apply');self.assertEqual(p.read_text().splitlines(),lines)
+
+
+class ManagerCompatibility(unittest.TestCase):
+ def setUp(self):
+    self.temp=tempfile.TemporaryDirectory();self.root=pathlib.Path(self.temp.name)
+    self.module=self.root/'module';self.module.mkdir();self.bin=self.root/'bin';self.bin.mkdir()
+    self.state=self.root/'adb'/'ys_hardening_state';self.state.mkdir(parents=True)
+    self.env=dict(os.environ,MODPATH=str(self.module),PATH=str(self.bin)+':/usr/bin:/bin')
+    for key in ('APATCH','KSU','MAGISK_VER','MAGISK_VER_CODE','BOOTMODE'):self.env.pop(key,None)
+    p=self.module/'customize.sh';p.write_text((MODULE/'customize.sh').read_text().replace('/data/adb/',str(self.root)+'/adb/'))
+    p=self.module/'service.sh';p.write_text((MODULE/'service.sh').read_text().replace('/data/adb/ys_hardening_state',str(self.state)).replace('/system/bin/getprop',str(self.bin/'getprop')).replace('/system/bin/sh','/bin/sh').replace('-lt 300','-lt 2'))
+    p=self.module/'boot-completed.sh';p.write_text('#!/bin/sh\nprintf applied > "'+str(self.root/'boot-called')+'"\n')
+    p=self.module/'control.sh';p.write_text('#!/bin/sh\nprintf "%s\\n" "$1" > "'+str(self.root/'early-called')+'"\n')
+    for name,script in {'getprop':'echo "${YS_BOOT_COMPLETED:-0}"','sleep':':'}.items():
+        p=self.bin/name;p.write_text('#!/bin/sh\n'+script+'\n');p.chmod(0o755)
+ def tearDown(self):self.temp.cleanup()
+ def install(self,**flags):
+    env=dict(self.env,**flags)
+    cmd='abort(){ echo "$*" >&2; exit 9; }; ui_print(){ :; }; set_perm(){ :; }; set_perm_recursive(){ :; }; . "$MODPATH/customize.sh"'
+    return subprocess.run(['/bin/sh','-c',cmd],env=env,capture_output=True,text=True,timeout=5)
+ def service(self,**flags):
+    return subprocess.run(['/bin/sh',str(self.module/'service.sh')],env=dict(self.env,**flags),capture_output=True,text=True,timeout=5)
+ def test_installer_family_precedence(self):
+    for flags,expected in [(dict(APATCH='true',MAGISK_VER_CODE='27000',BOOTMODE='true'),'apatch-family'),(dict(KSU='true',MAGISK_VER_CODE='25200',BOOTMODE='true'),'kernelsu-family'),(dict(MAGISK_VER_CODE='30000',BOOTMODE='true'),'magisk')]:
+        r=self.install(**flags);self.assertEqual(r.returncode,0,r.stderr);self.assertEqual((self.module/'manager-family').read_text().strip(),expected)
+    self.assertFalse((self.root/'boot-called').exists())
+ def test_unknown_and_recovery_refused(self):
+    for flags in ({},{'MAGISK_VER_CODE':'bad','BOOTMODE':'true'},{'MAGISK_VER_CODE':'30000','BOOTMODE':'false'}):
+        r=self.install(**flags);self.assertEqual(r.returncode,9,r.stderr);self.assertFalse((self.module/'manager-family').exists())
+ def test_magisk_boot_adapter(self):
+    self.assertEqual(self.install(MAGISK_VER_CODE='30000',BOOTMODE='true').returncode,0)
+    r=self.service(YS_BOOT_COMPLETED='0');self.assertEqual(r.returncode,1);self.assertFalse((self.root/'boot-called').exists());self.assertIn('expired',(self.module/'boot.log').read_text())
+    for marker in ('disable','remove'):
+        (self.module/marker).touch();self.assertEqual(self.service(YS_BOOT_COMPLETED='1').returncode,0);self.assertFalse((self.root/'boot-called').exists());(self.module/marker).unlink()
+    self.assertEqual(self.service(YS_BOOT_COMPLETED='1').returncode,0);self.assertEqual((self.root/'boot-called').read_text(),'applied')
+ def test_native_boot_adapter_does_not_double_apply(self):
+    for family in ('apatch-family','kernelsu-family','unknown'):
+        (self.module/'manager-family').write_text(family+'\n');self.assertEqual(self.service(YS_BOOT_COMPLETED='1').returncode,0);self.assertFalse((self.root/'boot-called').exists());self.assertFalse((self.root/'early-called').exists())
+ def test_native_early_opt_in_and_disable(self):
+    (self.module/'manager-family').write_text('apatch-family\n');self.assertEqual(self.service(YS_BOOT_COMPLETED='0').returncode,0);self.assertFalse((self.root/'early-called').exists())
+    (self.state/'early-enabled').touch();self.assertEqual(self.service(YS_BOOT_COMPLETED='1').returncode,0);self.assertFalse((self.root/'early-called').exists())
+    (self.module/'disable').touch();self.assertEqual(self.service(YS_BOOT_COMPLETED='0').returncode,0);self.assertFalse((self.root/'early-called').exists());(self.module/'disable').unlink()
+    self.assertEqual(self.service(YS_BOOT_COMPLETED='0').returncode,0);self.assertEqual((self.root/'early-called').read_text().strip(),'early-apply');self.assertIn('early_result=attempt-completed',(self.state/'early-result').read_text());self.assertFalse((self.root/'boot-called').exists())
+ def test_boot_callback_retries_only_busy(self):
+    p=self.module/'boot-completed.sh';p.write_text((MODULE/'boot-completed.sh').read_text().replace('/system/bin/sh','/bin/sh').replace('-lt 30','-lt 3'))
+    p=self.module/'control.sh';p.write_text('#!/bin/sh\nif [ ! -e "'+str(self.root/'once')+'" ]; then touch "'+str(self.root/'once')+'"; exit 75; fi\nexit 0\n')
+    self.assertEqual(subprocess.run(['/bin/sh',str(self.module/'boot-completed.sh')],env=self.env,timeout=5).returncode,0)
+    p.write_text('#!/bin/sh\nexit 1\n');self.assertEqual(subprocess.run(['/bin/sh',str(self.module/'boot-completed.sh')],env=self.env,timeout=5).returncode,1)
+
 if __name__=='__main__': unittest.main(verbosity=2)

@@ -10,8 +10,10 @@ LOCK=/dev/.ys-hardening-monitor
 mkdir "$LOCK" 2>/dev/null || exit 0
 trap 'rm -rf "$LOCK"' EXIT
 trap 'exit 0' HUP INT TERM
+printf '%s\n' "$$" > "$LOCK/pid"
 while [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ] && [ ! -e "$STATE/auto-paused" ] && grep -qx 'mode=auto' "$STATE/config"; do
-    sleep 8
+    date +%s > "$LOCK/heartbeat"
+    if [ -e "$STATE/fast-poll-enabled" ]; then sleep 3; else sleep 8; fi
     [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ] && grep -qx 'mode=auto' "$STATE/config" || break
     /system/bin/sh "$MODDIR/control.sh" auto-tick > "$LOCK/result" 2>&1
     rc=$?

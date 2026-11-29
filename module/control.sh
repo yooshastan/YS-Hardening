@@ -11,10 +11,12 @@ fail(){ echo "FAILED: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || fail 'root required'
 mode=${1:-status}
 case "$mode" in
- status|apply|stop|remove|counters|diagnostics|auto-tick|audit-check|backup|restore-config) [ "$#" -le 1 ] || exit 2;;
- profile|auto|network|watch) [ "$#" = 2 ] || exit 2;;
+ status|apply|stop|remove|counters|diagnostics|auto-tick|audit-check|backup|restore-config|early-apply|repair-tick) [ "$#" -le 1 ] || exit 2;;
+ profile|auto|network|watch|early|repair|fast-poll) [ "$#" = 2 ] || exit 2;;
  device) [ "$#" = 3 ] || exit 2;;
- *) fail 'Usage: status | apply | stop | remove | counters | diagnostics | backup | restore-config | watch on/off | profile home/public/cellular | auto on/off | network enroll/clear | device add/remove ADDRESS';;
+ service) [ "$#" = 5 ] || exit 2;;
+ policy) [ "$#" = 6 ] || exit 2;;
+ *) fail 'Usage: status | apply | stop | remove | counters | diagnostics | backup | restore-config | watch/early/repair/fast-poll on/off | profile home/public/cellular | auto on/off | network enroll/forget/clear | device add/remove ADDRESS | service add/remove ADDRESS PROTO PORT | policy add/remove PROFILE IFACE PROTO PORT';;
 esac
 mkdir "$LOCK" 2>/dev/null || { echo 'BUSY: another operation or stale lock' >&2; exit 75; }
 trap 'rm -rf "$LOCK"' EXIT
@@ -23,13 +25,29 @@ trap 'exit 1' HUP INT TERM
 mkdir -p "$STATE"; chmod 700 "$STATE"
 valid_profile(){ case "$1" in home|public|cellular) return 0;; *) return 1;; esac; }
 canon(){ printf '%s\n' "$1" | awk -f "$MODDIR/address.awk"; }
+port_ok(){ case "$1" in ''|*[!0-9]*|0*) return 1;; esac; [ "${#1}" -le 5 ] && [ "$1" -ge 1024 ] && [ "$1" -le 65535 ]; }
+proto_ok(){ case "$1" in tcp|udp) return 0;; *) return 1;; esac; }
+iface_ok(){ case "$1" in wlan|eth|rmnet) return 0;; *) return 1;; esac; }
 config_ok(){
-    # Fixed records; never source config as shell. Reject malformed or duplicate fields.
-    awk -F= 'BEGIN{p=m=n=d=0} $1=="profile"&&($2=="home"||$2=="public"||$2=="cellular")&&NF==2{p++;next} $1=="mode"&&($2=="manual"||$2=="auto")&&NF==2{m++;next} $1=="network"&&($2=="none"||($2~/^[0-9a-f]+$/&&length($2)==64))&&NF==2{n++;next} ($1=="device4"||$1=="device6")&&NF==2&&$2!=""{if(seen[$0]++)exit 1;d++;next} {exit 1} END{if(p!=1||m!=1||n!=1||d>32)exit 1}' "$1" || return 1
+    # Fixed records only. New fields are optional; original config remains valid.
+    awk -F= 'NF!=2||seen[$0]++{exit 1} $1=="profile"&&($2=="home"||$2=="public"||$2=="cellular"){p++;next} $1=="mode"&&($2=="manual"||$2=="auto"){m++;next} $1=="network"&&($2=="none"||($2~/^[0-9a-f]+$/&&length($2)==64)){n++;primary=$2;next} $1=="network_extra"&&$2~/^[0-9a-f]+$/&&length($2)==64{x++;extra[$2]=1;next} ($1=="device4"||$1=="device6")&&$2!=""{d++;next} $1=="deny"{b++;next} $1=="grant4"||$1=="grant6"{g++;next} {exit 1} END{if(p!=1||m!=1||n!=1||d>32||x>15||b>32||g>32||primary in extra||(primary=="none"&&x))exit 1}' "$1" || return 1
     while IFS='=' read -r k v; do
-        case "$k" in device4|device6) c=$(canon "$v") || return 1; [ "$c" = "${k#device} $v" ] || return 1;; esac
+        case "$k" in
+         device4|device6) c=$(canon "$v") || return 1; [ "$c" = "${k#device} $v" ] || return 1;;
+         deny) IFS=, read -r prof iface proto port <<EOF
+$v
+EOF
+             [ "$v" = "$prof,$iface,$proto,$port" ] && valid_profile "$prof" && iface_ok "$iface" && proto_ok "$proto" && port_ok "$port" || return 1;;
+         grant4|grant6) IFS=, read -r addr proto port <<EOF
+$v
+EOF
+             [ "$v" = "$addr,$proto,$port" ] && proto_ok "$proto" && port_ok "$port" || return 1
+             c=$(canon "$addr") || return 1; [ "$c" = "${k#grant} $addr" ] && grep -Fxq "device${k#grant}=$addr" "$1" || return 1;;
+        esac
     done < "$1"
 }
+network_match(){ [ "$fingerprint" != none ] && grep -Eq "^network(_extra)?=$fingerprint$" "$1"; }
+edit_entry(){ if [ "$1" = add ]; then grep -Fxq "$2" "$DESIRED" || printf '%s\n' "$2" >> "$DESIRED"; elif [ "$1" = remove ]; then grep -Fxv "$2" "$DESIRED" > "$LOCK/edit"; mv "$LOCK/edit" "$DESIRED"; else fail 'Expected add/remove'; fi; }
 val(){ sed -n "s/^$2=//p" "$1"; }
 setval(){ sed "/^$2=/d" "$1" > "$LOCK/edit"; printf '%s=%s\n' "$2" "$3" >> "$LOCK/edit"; mv "$LOCK/edit" "$1"; }
 CURRENT=$STATE/config
@@ -50,8 +68,14 @@ network_observe(){
     if timeout 5 dumpsys connectivity > "$LOCK/connectivity" 2>/dev/null; then
         observed=$(awk -f "$MODDIR/network.awk" "$LOCK/connectivity") || observed=unknown\|
     else observed=unknown\|; fi
-    case "$observed" in wifi\|*|cellular\|*|unknown\|*) ;; *) observed=unknown\|;; esac
-    netkind=${observed%%|*}; material=${observed#*|}
+    # Android sh can misinterpret an unquoted pipe in parameter expansion.
+    # Only split the short parser result, never the full connectivity dump.
+    material=
+    case "$observed" in
+        'wifi|'*) netkind=wifi; material=$(printf '%s\n' "$observed" | cut -d '|' -f 2-) || material=;;
+        'cellular|'*) netkind=cellular;;
+        *) netkind=unknown;;
+    esac
     if [ "$netkind" = wifi ] && [ -n "$material" ]; then
         fingerprint=$(printf '%s' "$material" | sha256sum | awk '{print $1}') || fingerprint=none
         case "$fingerprint" in ''|*[!0-9a-f]*) fingerprint=none;; esac
@@ -61,24 +85,23 @@ network_observe(){
 choose(){
     if [ "$(val "$1" mode)" = manual ]; then val "$1" profile; return; fi
     if [ "$netkind" = cellular ]; then echo cellular
-    elif [ "$netkind" = wifi ] && [ "$fingerprint" != none ] && [ "$fingerprint" = "$(val "$1" network)" ]; then echo home
+    elif [ "$netkind" = wifi ] && network_match "$1"; then echo home
     else echo public; fi
 }
 # Generate exact canonical owned rules. Exceptions only for local Wi-Fi IPs,
 # Home profile, and NEW KDE Connect traffic. Existing TCP invalid checks remain first.
 generate(){ (
     cfg=$1; p=$2; f=$3; out=$4
-    if [ "$p" != home ]; then cp "$MODDIR/$p$f.txt" "$out"; exit; fi
-    awk -v family="$f" -v cfg="$cfg" '
-    BEGIN { while((getline l < cfg)>0){if(index(l,"device" family "=")==1){sub(/^device[46]=/,"",l);dev[++n]=l}}close(cfg) }
-    /--tcp-flags FIN,SYN,RST,ACK SYN/ { for(i=1;i<=n;i++){suffix=family==4?"/32":"/128";pre="-A YS_AFW_IN -s " dev[i] suffix " -i wlan+ -p ";print pre "tcp -m tcp --dport 1714:1764 -m conntrack --ctstate NEW -j RETURN";print pre "udp -m udp --dport 1716 -m conntrack --ctstate NEW -j RETURN"} }
-    {print}' "$MODDIR/home$f.txt" > "$out"
+    awk -v family="$f" -v cfg="$cfg" -v profile="$p" '
+    BEGIN { while((getline l < cfg)>0){if(index(l,"device" family "=")==1){sub(/^device[46]=/,"",l);dev[++n]=l} else if(index(l,"deny=")==1){sub(/^deny=/,"",l);split(l,a,",");if(a[1]==profile){deny[++b]="-A YS_AFW_IN -i " a[2] "+ -p " a[3] " -m " a[3] " --dport " a[4] " -m conntrack --ctstate NEW -j DROP"}} else if(index(l,"grant" family "=")==1){sub(/^grant[46]=/,"",l);grant[++g]=l}}close(cfg) }
+    /--tcp-flags FIN,SYN,RST,ACK SYN/ { for(i=1;i<=b;i++)print deny[i]; if(profile=="home"){suffix=family==4?"/32":"/128";for(i=1;i<=n;i++){pre="-A YS_AFW_IN -s " dev[i] suffix " -i wlan+ -p ";print pre "tcp -m tcp --dport 1714:1764 -m conntrack --ctstate NEW -j RETURN";print pre "udp -m udp --dport 1716 -m conntrack --ctstate NEW -j RETURN"}for(i=1;i<=g;i++){split(grant[i],a,",");print "-A YS_AFW_IN -s " a[1] suffix " -i wlan+ -p " a[2] " -m " a[2] " --dport " a[3] " -m conntrack --ctstate NEW -j RETURN"}} }
+    {print}' "$MODDIR/$p$f.txt" > "$out"
 ); }
 inspect(){ (
     fam=$1; prefix=$2
     case "$fam" in 4) ipt=/system/bin/iptables;; 6) ipt=/system/bin/ip6tables;; esac
     "$ipt" -w 10 -S > "$prefix.all" || exit 1
-    if ! grep -qw YS_AFW_IN "$prefix.all"; then echo absent > "$prefix.kind"; : > "$prefix.owned"; : > "$prefix.rules"; exit 0; fi
+    if ! grep -qw YS_AFW_IN "$prefix.all"; then echo absent > "$prefix.kind"; : > "$prefix.owned"; : > "$prefix.rules"; cp "$MODDIR/hooks.txt" "$prefix.missing"; echo 0 > "$prefix.preceding"; exit 0; fi
     grep -w YS_AFW_IN "$prefix.all" > "$prefix.owned" || exit 1
     grep '^-A YS_AFW_IN ' "$prefix.all" > "$prefix.rules" || exit 1
     kind=
@@ -88,14 +111,24 @@ inspect(){ (
     if [ -z "$kind" ]; then
         for cfg in "$CURRENT" "$PENDING" "$DESIRED"; do
             [ -f "$cfg" ] || continue
-            generate "$cfg" home "$fam" "$prefix.candidate"
-            if cmp -s "$prefix.rules" "$prefix.candidate"; then kind=home; break; fi
+            for p in home public cellular; do
+                generate "$cfg" "$p" "$fam" "$prefix.candidate"
+                if cmp -s "$prefix.rules" "$prefix.candidate"; then kind=$p; break 2; fi
+            done
         done
     fi
     [ -n "$kind" ] || exit 1
-    { echo '-N YS_AFW_IN'; cat "$prefix.rules" "$MODDIR/hooks.txt"; } | sort > "$prefix.expected"
+    # Exact chain plus a subset of exact hooks is recognizable. Duplicates,
+    # foreign references and malformed hooks remain a hard refusal.
+    : > "$prefix.missing"; : > "$prefix.present"
+    while IFS= read -r hook; do
+        count=$(grep -Fxc -- "$hook" "$prefix.owned" || :)
+        case "$count" in 0) printf '%s\n' "$hook" >> "$prefix.missing";; 1) printf '%s\n' "$hook" >> "$prefix.present";; *) exit 1;; esac
+    done < "$MODDIR/hooks.txt"
+    { echo '-N YS_AFW_IN'; cat "$prefix.rules" "$prefix.present"; } | sort > "$prefix.expected"
     sort "$prefix.owned" > "$prefix.sorted"
     cmp -s "$prefix.expected" "$prefix.sorted" || exit 1
+    awk '/^-A INPUT /{if(/-j YS_AFW_IN$/){last=other}else{other++}}END{print last+0}' "$prefix.all" > "$prefix.preceding"
     echo "$kind" > "$prefix.kind"
 ); }
 read_states(){
@@ -115,14 +148,31 @@ restore(){ (
 record(){ printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$STATE/activity.log"; tail -n 100 "$STATE/activity.log" > "$STATE/.activity"; mv "$STATE/.activity" "$STATE/activity.log"; }
 start_monitor(){ /system/bin/sh "$MODDIR/monitor.sh" </dev/null >/dev/null 2>&1 & }
 start_audit(){ /system/bin/sh "$MODDIR/audit.sh" </dev/null >/dev/null 2>&1 & }
-network_observe
+[ "$mode" = early-apply ] || network_observe
 saved=$(val "$CURRENT" profile); savedmode=$(val "$CURRENT" mode)
 case "$mode" in
  status|diagnostics|audit-check)
-    echo 'version=2.0.0'; echo "profile=$saved"; echo "mode=$savedmode"; echo "detected=$netkind"; echo "target=$(choose "$CURRENT")"
+    echo 'version=2.2.0-rc1'; case "$(cat "$MODDIR/manager-family" 2>/dev/null)" in apatch-family) echo 'manager_family=apatch-family';; kernelsu-family) echo 'manager_family=kernelsu-family';; magisk) echo 'manager_family=magisk';; *) echo 'manager_family=unknown';; esac; echo "android_api=$(/system/bin/getprop ro.build.version.sdk 2>/dev/null || true)"; echo "kernel_release=$(uname -r 2>/dev/null || true)"; echo "profile=$saved"; echo "mode=$savedmode"; echo "detected=$netkind"; echo "target=$(choose "$CURRENT")"
     if [ "$(val "$CURRENT" network)" = none ]; then echo 'network_enrolled=no'; else echo 'network_enrolled=yes'; fi
-    if [ "$fingerprint" != none ] && [ "$fingerprint" = "$(val "$CURRENT" network)" ]; then echo 'network_match=yes'; else echo 'network_match=no'; fi
-    grep '^device[46]=' "$CURRENT" || :
+    if [ "$fingerprint" != none ]; then echo 'fingerprint_available=yes'; else echo 'fingerprint_available=no'; fi
+    if network_match "$CURRENT"; then echo 'network_match=yes'; else echo 'network_match=no'; fi
+    grep -E '^(device[46]|deny|grant[46])=' "$CURRENT" || :
+    echo "network_count=$(grep -Ec '^network(_extra)?=[0-9a-f]{64}$' "$CURRENT" || :)"
+    for flag in early repair fast-poll; do if [ -e "$STATE/$flag-enabled" ]; then echo "$flag=yes" | tr '-' '_'; else echo "$flag=no" | tr '-' '_'; fi; done
+    for worker in monitor audit; do
+        worker_dir=/dev/.ys-hardening-$worker
+        hb=$worker_dir/heartbeat
+        worker_pid=$(cat "$worker_dir/pid" 2>/dev/null || :)
+        worker_state=not-observed
+        case "$worker_pid" in ''|*[!0-9]*|0) :;; *)
+            if kill -0 "$worker_pid" 2>/dev/null && [ -r "/proc/$worker_pid/cmdline" ] && tr '\000' '\n' < "/proc/$worker_pid/cmdline" 2>/dev/null | grep -Fxq "$MODDIR/$worker.sh"; then worker_state=observed; else worker_state=unverified; fi;;
+        esac
+        echo "${worker}_process=$worker_state"
+        if [ -f "$hb" ]; then stamp=$(cat "$hb"); case "$stamp" in ''|*[!0-9]*) echo "${worker}_age=unknown";; *) echo "${worker}_age=$(($(date +%s)-stamp))";; esac; else echo "${worker}_age=unknown"; fi
+    done
+    if [ -e "$STATE/repair-paused" ]; then echo 'repair_paused=yes'; else echo 'repair_paused=no'; fi
+    if [ -f "$STATE/early-result" ]; then cat "$STATE/early-result"; fi
+    if [ -f "$STATE/activity.log" ]; then tail -n 8 "$STATE/activity.log" | sed 's/^/event=/'; fi
     if [ -e "$PENDING" ]; then echo 'pending=yes'; else echo 'pending=no'; fi
     if [ -e "$MODDIR/disable" ] || [ -e "$MODDIR/remove" ]; then echo 'enabled=no'; else echo 'enabled=yes'; fi
     if [ -e "$STATE/auto-paused" ]; then echo 'auto_paused=yes'; else echo 'auto_paused=no'; fi
@@ -140,6 +190,8 @@ case "$mode" in
     for family in 4 6; do
         generate "$CURRENT" "$target" "$family" "$LOCK/goal$family"
         echo "rules$family=$(wc -l < "$LOCK/live$family.rules" | tr -d ' ')"
+        echo "missing$family=$(wc -l < "$LOCK/live$family.missing" | tr -d ' ')"
+        echo "preceding$family=$(cat "$LOCK/live$family.preceding")"
         if cmp -s "$LOCK/goal$family" "$LOCK/live$family.rules"; then echo "match$family=yes"; else echo "match$family=no"; fi
         case "$family" in 4) ipt=/system/bin/iptables;; 6) ipt=/system/bin/ip6tables;; esac
         if "$ipt" -w 10 -S OUTPUT > "$LOCK/output$family"; then
@@ -152,8 +204,9 @@ case "$mode" in
         echo '===== INPUT/OUTPUT hook order ====='
         for family in 4 6; do case "$family" in 4) ipt=/system/bin/iptables;; 6) ipt=/system/bin/ip6tables;; esac; "$ipt" -w 10 -S INPUT; "$ipt" -w 10 -S OUTPUT; "$ipt" -w 10 -S afwall-input || :; done
         echo '===== Recent local events ====='; [ ! -f "$STATE/activity.log" ] || tail -n 40 "$STATE/activity.log"
+        if [ -f "$STATE/repair-error.log" ]; then echo '===== Last automatic repair refusal ====='; tail -n 20 "$STATE/repair-error.log"; fi
     fi
-    if [ ! -e "$PENDING" ] && [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ] && cmp -s "$LOCK/goal4" "$LOCK/live4.rules" && cmp -s "$LOCK/goal6" "$LOCK/live6.rules"; then integrity=pass; else integrity=attention; fi
+    if [ ! -e "$PENDING" ] && [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ] && [ ! -s "$LOCK/live4.missing" ] && [ ! -s "$LOCK/live6.missing" ] && cmp -s "$LOCK/goal4" "$LOCK/live4.rules" && cmp -s "$LOCK/goal6" "$LOCK/live6.rules"; then integrity=pass; else integrity=attention; fi
     echo "integrity=$integrity"
     if [ "$mode" = audit-check ]; then
         printf 'audit_result=%s\naudit_time=%s\n' "$integrity" "$(date +%s)" > "$LOCK/audit"; mv "$LOCK/audit" "$STATE/audit-result"
@@ -162,10 +215,16 @@ case "$mode" in
  backup)
     [ ! -e "$PENDING" ] || fail 'Resolve pending configuration first'
     cp "$CURRENT" "$LOCK/backup"; mv "$LOCK/backup" "$STATE/backup.conf"; record 'configuration backup saved'; echo 'PASS: local configuration backed up'; exit 0;;
+ early|repair|fast-poll)
+    case "$2" in
+      on) [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ] || fail 'Module disabled'; if [ "$mode" = repair ]; then [ -e "$STATE/watch-enabled" ] || fail 'Enable integrity watch first'; rm -f "$STATE/repair-paused"; fi; touch "$STATE/$mode-enabled";;
+      off) rm -f "$STATE/$mode-enabled";; *) fail 'Expected on/off';;
+    esac
+    record "$mode $2"; echo "PASS: $mode $2"; exit 0;;
  watch)
     case "$2" in
       on) [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ] || fail 'Module disabled'; touch "$STATE/watch-enabled"; rm -f "$STATE/audit-result"; start_audit;;
-      off) rm -f "$STATE/watch-enabled";;
+      off) rm -f "$STATE/watch-enabled" "$STATE/repair-enabled";;
       *) fail 'Expected on/off';;
     esac
     echo "PASS: audit watch $2"; exit 0;;
@@ -182,6 +241,16 @@ case "$mode" in
  *) [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ] || fail 'Module disabled or pending removal';;
 esac
 if [ -e "$PENDING" ]; then case "$mode" in apply|stop|remove) :;; *) fail 'Pending configuration; run apply offline to reconcile';; esac; fi
+if [ "$mode" = early-apply ]; then
+    [ -e "$STATE/early-enabled" ] || exit 0
+    boot_stage=$(/system/bin/getprop sys.boot_completed 2>/dev/null) || fail 'Cannot determine boot stage'
+    case "$boot_stage" in ''|0) :;; *) fail 'Boot stage is no longer early; defer to normal apply';; esac
+    [ ! -e "$PENDING" ] || fail 'Pending config; defer to boot completion'
+fi
+if [ "$mode" = repair-tick ]; then
+    [ -e "$STATE/repair-enabled" ] && [ -e "$STATE/watch-enabled" ] && [ ! -e "$STATE/repair-paused" ] || exit 0
+    [ ! -e "$PENDING" ] || fail 'Pending configuration; recovery paused'
+fi
 if [ "$mode" = auto-tick ]; then
     [ "$savedmode" = auto ] && [ ! -e "$STATE/auto-paused" ] || exit 0
     target=$(choose "$CURRENT")
@@ -192,24 +261,44 @@ case "$mode" in
  restore-config) [ -f "$STATE/backup.conf" ] || fail 'No local backup'; config_ok "$STATE/backup.conf" || fail 'Invalid backup'; cp "$STATE/backup.conf" "$DESIRED"; change=yes;;
  profile) valid_profile "$2" || fail 'Invalid profile'; setval "$DESIRED" profile "$2"; setval "$DESIRED" mode manual; change=yes;;
  auto) case "$2" in on) setval "$DESIRED" mode auto;; off) setval "$DESIRED" profile "$(choose "$CURRENT")"; setval "$DESIRED" mode manual;; *) fail 'Expected on/off';; esac; change=yes;;
- network) case "$2" in enroll) [ "$netkind" = wifi ] && [ "$fingerprint" != none ] || fail 'No validated, identifiable default Wi-Fi'; setval "$DESIRED" network "$fingerprint";; clear) setval "$DESIRED" network none;; *) fail 'Expected enroll/clear';; esac; change=yes;;
+ network) case "$2" in
+    enroll) [ "$netkind" = wifi ] && [ "$fingerprint" != none ] || fail 'No validated, identifiable default Wi-Fi'; if ! network_match "$DESIRED"; then if [ "$(val "$DESIRED" network)" = none ]; then setval "$DESIRED" network "$fingerprint"; else printf 'network_extra=%s\n' "$fingerprint" >> "$DESIRED"; fi; fi;;
+    forget) [ "$netkind" = wifi ] && [ "$fingerprint" != none ] || fail 'No identifiable current Wi-Fi'; if [ "$fingerprint" = "$(val "$DESIRED" network)" ]; then first=$(val "$DESIRED" network_extra | head -n 1); if [ -n "$first" ]; then edit_entry remove "network_extra=$first"; else first=none; fi; setval "$DESIRED" network "$first"; else edit_entry remove "network_extra=$fingerprint"; fi;;
+    clear) sed '/^network_extra=/d' "$DESIRED" > "$LOCK/edit"; mv "$LOCK/edit" "$DESIRED"; setval "$DESIRED" network none;; *) fail 'Expected enroll/forget/clear';; esac; change=yes;;
+ policy) valid_profile "$3" && iface_ok "$4" && proto_ok "$5" && port_ok "$6" || fail 'Invalid policy; use profile, interface, tcp/udp and port 1024-65535'; edit_entry "$2" "deny=$3,$4,$5,$6"; change=yes;;
+ service) canonical=$(canon "$3") || fail 'Invalid local IP'; family=${canonical%% *}; address=${canonical#* }; proto_ok "$4" && port_ok "$5" || fail 'Invalid protocol/port'; grep -Fxq "device$family=$address" "$DESIRED" || fail 'Register device first'; edit_entry "$2" "grant$family=$address,$4,$5"; change=yes;;
  device)
     canonical=$(canon "$3") || fail 'Invalid address: use private IPv4, IPv6 ULA or link-local literal'
     family=${canonical%% *}; address=${canonical#* }; entry="device$family=$address"
-    case "$2" in add) if ! grep -Fxq "$entry" "$DESIRED"; then printf '%s\n' "$entry" >> "$DESIRED"; fi;; remove) grep -Fxv "$entry" "$DESIRED" > "$LOCK/edit"; mv "$LOCK/edit" "$DESIRED";; *) fail 'Expected add/remove';; esac; change=yes;;
+    case "$2" in add) if ! grep -Fxq "$entry" "$DESIRED"; then printf '%s\n' "$entry" >> "$DESIRED"; fi;; remove) grep -Fxv "$entry" "$DESIRED" > "$LOCK/edit"; mv "$LOCK/edit" "$DESIRED"; awk -v prefix="grant$family=$address," 'index($0,prefix)!=1' "$DESIRED" > "$LOCK/edit"; mv "$LOCK/edit" "$DESIRED";; *) fail 'Expected add/remove';; esac; change=yes;;
 esac
 config_ok "$DESIRED" || fail 'Invalid proposed configuration (maximum 32 trusted entries)'
-case "$mode" in stop|remove) goal=absent;; *) goal=$(choose "$DESIRED");; esac
+case "$mode" in stop|remove) goal=absent;; early-apply) goal=cellular;; *) goal=$(choose "$DESIRED");; esac
 read_states
+if [ "$mode" = repair-tick ]; then
+    # Recovery is only missing hooks or an entirely absent owned chain.
+    # A known but different profile is a configuration/transition issue, not a repair target.
+    needs=no
+    for family in 4 6; do
+        generate "$CURRENT" "$goal" "$family" "$LOCK/repairgoal$family"
+        if [ "$(cat "$LOCK/live$family.kind")" != absent ]; then cmp -s "$LOCK/repairgoal$family" "$LOCK/live$family.rules" || { echo 'Recovery skipped: different known profile'; exit 0; }; fi
+        [ ! -s "$LOCK/live$family.missing" ] || needs=yes
+    done
+    [ "$needs" = yes ] || exit 0
+    countfile=/dev/.ys-hardening-repair-count
+    count=$(cat "$countfile" 2>/dev/null || echo 0); case "$count" in ''|*[!0-9]*) fail 'Invalid recovery budget';; esac
+    [ "$count" -lt 3 ] || fail 'Three automatic repair attempts per boot exhausted'
+    printf '%s\n' "$((count+1))" > "$countfile"
+fi
 for family in 4 6; do
     state=$(cat "$LOCK/live$family.kind")
     txn=$LOCK/txn$family
     if [ "$goal" = absent ]; then
-        [ "$state" = absent ] || cp "$MODDIR/remove$family.restore" "$txn"
+        if [ "$state" != absent ]; then { echo '*filter'; sed 's/^-A INPUT /-D INPUT /' "$LOCK/live$family.present"; echo '-F YS_AFW_IN'; echo '-X YS_AFW_IN'; echo COMMIT; } > "$txn"; fi
     else
         generate "$DESIRED" "$goal" "$family" "$LOCK/goal$family"
-        if ! cmp -s "$LOCK/goal$family" "$LOCK/live$family.rules"; then
-            { echo '*filter'; if [ "$state" = absent ]; then echo ':YS_AFW_IN - [0:0]'; else echo '-F YS_AFW_IN'; fi; cat "$LOCK/goal$family"; if [ "$state" = absent ]; then printf '%s\n' '-I INPUT 1 -i wlan+ -j YS_AFW_IN' '-I INPUT 1 -i rmnet+ -j YS_AFW_IN' '-I INPUT 1 -i eth+ -j YS_AFW_IN'; fi; echo COMMIT; } > "$txn"
+        if ! cmp -s "$LOCK/goal$family" "$LOCK/live$family.rules" || [ -s "$LOCK/live$family.missing" ]; then
+            { echo '*filter'; if [ "$state" = absent ]; then echo ':YS_AFW_IN - [0:0]'; cat "$LOCK/goal$family"; elif ! cmp -s "$LOCK/goal$family" "$LOCK/live$family.rules"; then echo '-F YS_AFW_IN'; cat "$LOCK/goal$family"; fi; sed 's/^-A INPUT /-I INPUT 1 /' "$LOCK/live$family.missing" | awk '{a[NR]=$0}END{for(i=NR;i>0;i--)print a[i]}'; echo COMMIT; } > "$txn"
         fi
     fi
     [ ! -f "$txn" ] || restore "$family" test || fail "IPv$family dry-run failed; no commits made"
@@ -224,12 +313,12 @@ done
 read_states
 for family in 4 6; do
     if [ "$goal" = absent ]; then [ "$(cat "$LOCK/live$family.kind")" = absent ] || fail 'Removal verification failed'
-    else cmp -s "$LOCK/goal$family" "$LOCK/live$family.rules" || fail "IPv$family post-commit verification failed"; fi
+    else [ ! -s "$LOCK/live$family.missing" ] && cmp -s "$LOCK/goal$family" "$LOCK/live$family.rules" || fail "IPv$family post-commit verification failed"; fi
 done
 if [ "$change" = yes ]; then mv "$PENDING" "$CURRENT"; else rm -f "$PENDING"; fi
 printf '%s\n' "$goal" > "$STATE/.target"; mv "$STATE/.target" "$STATE/last-target"
 if [ "$mode" = apply ] || [ "$change" = yes ]; then rm -f "$STATE/auto-paused"; fi
 record "$mode -> $goal"
 echo "PASS: both families $goal (structural verification only)"
-if [ "$goal" != absent ] && [ -e "$STATE/watch-enabled" ] && [ "$mode" != auto-tick ]; then start_audit; fi
-if [ "$goal" != absent ] && [ "$(val "$CURRENT" mode)" = auto ] && [ "$mode" != auto-tick ]; then start_monitor; fi
+if [ "$goal" != absent ] && [ -e "$STATE/watch-enabled" ] && [ "$mode" != auto-tick ] && [ "$mode" != early-apply ] && [ "$mode" != repair-tick ]; then start_audit; fi
+if [ "$goal" != absent ] && [ "$(val "$CURRENT" mode)" = auto ] && [ "$mode" != auto-tick ] && [ "$mode" != early-apply ] && [ "$mode" != repair-tick ]; then start_monitor; fi
