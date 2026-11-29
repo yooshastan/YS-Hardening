@@ -9,7 +9,7 @@ function lockUI(value) {busy = value;document.querySelectorAll('button:not([data
 function allowed(command) {return fixed.has(command) || /^device (add|remove) [0-9a-fA-F:.]{1,39}$/.test(command);}
 function exec(command) {
   if (!allowed(command)) return Promise.reject(new Error('Command not allowed'));
-  if (!window.ksu || typeof window.ksu.exec !== 'function') return Promise.reject(new Error('FolkPatch/APatch root bridge unavailable. Open from the module manager.'));
+  if (!window.ksu || typeof window.ksu.exec !== 'function') return Promise.reject(new Error('Compatible root bridge unavailable. Open from a supported module manager or use ADB.'));
   return new Promise((resolve,reject)=>{
     const cb='ysHardeningResult'+(++serial);
     const timeout=setTimeout(()=>{bridgeStalled=true;delete window[cb];reject(new Error('Bridge timed out; operation may still be running. Reopen WebUI and check status before retrying.'));},65000);
@@ -28,7 +28,7 @@ function render(next,code) {
   txt('ipv4',next.ipv4||'Unknown');txt('ipv6',next.ipv6||'Unknown');txt('rules4',(next.rules4||'—')+' rules');txt('rules6',(next.rules6||'—')+' rules');
   txt('network',({wifi:'Wi-Fi',cellular:'Cellular',unknown:'Unknown'})[next.detected]||'Unknown');txt('networkDetail','Target: '+(next.target||'unknown')+(next.network_match==='yes'?' · enrolled Wi-Fi match':''));txt('mode',next.mode||'Unknown');
   const anchors=(prefix)=>[next[prefix+'4'],next[prefix+'6']].filter(v=>v==='anchor-present').length+' / 2 observed';
-  txt('afwall',anchors('afwall'));txt('wonhee',anchors('wonhee'));txt('selinux',next.selinux||'Unknown');txt('monitor',next.auto_paused==='yes'?'Paused — review':next.monitor_lock==='present'?'Lock present':'Not observed');
+  txt('managerFamily',next.manager_family||'Unknown');txt('androidAPI',next.android_api||'Unknown');txt('kernelRelease',next.kernel_release||'Unknown');txt('afwall',anchors('afwall'));txt('wonhee',anchors('wonhee'));txt('selinux',next.selinux||'Unknown');txt('monitor',next.auto_paused==='yes'?'Paused — review':next.monitor_lock==='present'?'Lock present':'Not observed');
   const age=next.audit_time?Math.max(0,Math.floor(Date.now()/1000)-Number(next.audit_time)):null;
   txt('watchDetail',(next.watch==='yes'?'Enabled':'Disabled')+' · last result: '+(next.audit_result||'not-run')+(age!==null&&Number.isFinite(age)?' ('+age+'s ago'+(age>150?', stale':'')+')':''));txt('watchToggle',next.watch==='yes'?'Disable':'Enable');
   txt('backupDetail',next.backup==='yes'?'Local backup available':'No local backup');
