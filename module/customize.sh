@@ -1,8 +1,8 @@
 # Sourced by APatch/FolkPatch installer after extraction.
-[ "${APATCH:-false}" = true ] || abort 'This test build requires APatch or FolkPatch.'
+[ "${APATCH:-false}" = true ] || abort 'This build requires APatch or FolkPatch.'
 set_perm_recursive "$MODPATH" 0 0 0755 0644
-for script in control.sh boot-completed.sh uninstall.sh monitor.sh webui.sh; do set_perm "$MODPATH/$script" 0 0 0755; done
-ui_print 'YS Hardening 1.8.0 TEST: no live rules changed by installer.'
+for script in control.sh boot-completed.sh uninstall.sh monitor.sh audit.sh webui.sh; do set_perm "$MODPATH/$script" 0 0 0755; done
+ui_print 'YS Hardening 2.0.0: no live rules changed by installer.'
 ui_print 'Keep AFWall+ custom startup/shutdown scripts empty.'
 ui_print 'First reboot offline; verify status before reconnecting.'
 ui_print 'Automatic selection is opt-in. Open module WebUI after boot.'

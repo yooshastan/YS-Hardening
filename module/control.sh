@@ -11,10 +11,10 @@ fail(){ echo "FAILED: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || fail 'root required'
 mode=${1:-status}
 case "$mode" in
- status|apply|stop|remove|counters|diagnostics|auto-tick) [ "$#" -le 1 ] || exit 2;;
- profile|auto|network) [ "$#" = 2 ] || exit 2;;
+ status|apply|stop|remove|counters|diagnostics|auto-tick|audit-check|backup|restore-config) [ "$#" -le 1 ] || exit 2;;
+ profile|auto|network|watch) [ "$#" = 2 ] || exit 2;;
  device) [ "$#" = 3 ] || exit 2;;
- *) fail 'Usage: status | apply | stop | remove | counters | diagnostics | profile home/public/cellular | auto on/off | network enroll/clear | device add/remove ADDRESS';;
+ *) fail 'Usage: status | apply | stop | remove | counters | diagnostics | backup | restore-config | watch on/off | profile home/public/cellular | auto on/off | network enroll/clear | device add/remove ADDRESS';;
 esac
 mkdir "$LOCK" 2>/dev/null || { echo 'BUSY: another operation or stale lock' >&2; exit 75; }
 trap 'rm -rf "$LOCK"' EXIT
@@ -114,11 +114,12 @@ restore(){ (
 ); }
 record(){ printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$STATE/activity.log"; tail -n 100 "$STATE/activity.log" > "$STATE/.activity"; mv "$STATE/.activity" "$STATE/activity.log"; }
 start_monitor(){ /system/bin/sh "$MODDIR/monitor.sh" </dev/null >/dev/null 2>&1 & }
+start_audit(){ /system/bin/sh "$MODDIR/audit.sh" </dev/null >/dev/null 2>&1 & }
 network_observe
 saved=$(val "$CURRENT" profile); savedmode=$(val "$CURRENT" mode)
 case "$mode" in
- status|diagnostics)
-    echo 'version=1.8.0-test'; echo "profile=$saved"; echo "mode=$savedmode"; echo "detected=$netkind"; echo "target=$(choose "$CURRENT")"
+ status|diagnostics|audit-check)
+    echo 'version=2.0.0'; echo "profile=$saved"; echo "mode=$savedmode"; echo "detected=$netkind"; echo "target=$(choose "$CURRENT")"
     if [ "$(val "$CURRENT" network)" = none ]; then echo 'network_enrolled=no'; else echo 'network_enrolled=yes'; fi
     if [ "$fingerprint" != none ] && [ "$fingerprint" = "$(val "$CURRENT" network)" ]; then echo 'network_match=yes'; else echo 'network_match=no'; fi
     grep '^device[46]=' "$CURRENT" || :
@@ -127,6 +128,13 @@ case "$mode" in
     if [ -e "$STATE/auto-paused" ]; then echo 'auto_paused=yes'; else echo 'auto_paused=no'; fi
     if [ -d /dev/.ys-hardening-monitor ]; then echo 'monitor_lock=present'; else echo 'monitor_lock=absent'; fi
     echo "selinux=$(getenforce 2>/dev/null || echo unknown)"
+    if [ -e "$STATE/watch-enabled" ]; then echo 'watch=yes'; else echo 'watch=no'; fi
+    if [ -f "$STATE/audit-result" ]; then cat "$STATE/audit-result"; else echo 'audit_result=not-run'; fi
+    if [ -f "$STATE/backup.conf" ]; then echo 'backup=yes'; else echo 'backup=no'; fi
+    if [ "$mode" = audit-check ]; then
+        # Record attention before inspection so an unknown chain or interrupted audit cannot report a fresh pass.
+        printf 'audit_result=attention\naudit_time=%s\n' "$(date +%s)" > "$LOCK/audit"; mv "$LOCK/audit" "$STATE/audit-result"
+    fi
     read_states
     target=$(choose "$CURRENT")
     for family in 4 6; do
@@ -145,8 +153,22 @@ case "$mode" in
         for family in 4 6; do case "$family" in 4) ipt=/system/bin/iptables;; 6) ipt=/system/bin/ip6tables;; esac; "$ipt" -w 10 -S INPUT; "$ipt" -w 10 -S OUTPUT; "$ipt" -w 10 -S afwall-input || :; done
         echo '===== Recent local events ====='; [ ! -f "$STATE/activity.log" ] || tail -n 40 "$STATE/activity.log"
     fi
-    if [ ! -e "$PENDING" ] && [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ] && cmp -s "$LOCK/goal4" "$LOCK/live4.rules" && cmp -s "$LOCK/goal6" "$LOCK/live6.rules"; then echo 'integrity=pass'; else echo 'integrity=attention'; fi
+    if [ ! -e "$PENDING" ] && [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ] && cmp -s "$LOCK/goal4" "$LOCK/live4.rules" && cmp -s "$LOCK/goal6" "$LOCK/live6.rules"; then integrity=pass; else integrity=attention; fi
+    echo "integrity=$integrity"
+    if [ "$mode" = audit-check ]; then
+        printf 'audit_result=%s\naudit_time=%s\n' "$integrity" "$(date +%s)" > "$LOCK/audit"; mv "$LOCK/audit" "$STATE/audit-result"
+    fi
     exit 0;;
+ backup)
+    [ ! -e "$PENDING" ] || fail 'Resolve pending configuration first'
+    cp "$CURRENT" "$LOCK/backup"; mv "$LOCK/backup" "$STATE/backup.conf"; record 'configuration backup saved'; echo 'PASS: local configuration backed up'; exit 0;;
+ watch)
+    case "$2" in
+      on) [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ] || fail 'Module disabled'; touch "$STATE/watch-enabled"; rm -f "$STATE/audit-result"; start_audit;;
+      off) rm -f "$STATE/watch-enabled";;
+      *) fail 'Expected on/off';;
+    esac
+    echo "PASS: audit watch $2"; exit 0;;
  counters)
     for family in 4 6; do
         case "$family" in 4) ipt=/system/bin/iptables;; 6) ipt=/system/bin/ip6tables;; esac
@@ -167,6 +189,7 @@ if [ "$mode" = auto-tick ]; then
 fi
 change=no
 case "$mode" in
+ restore-config) [ -f "$STATE/backup.conf" ] || fail 'No local backup'; config_ok "$STATE/backup.conf" || fail 'Invalid backup'; cp "$STATE/backup.conf" "$DESIRED"; change=yes;;
  profile) valid_profile "$2" || fail 'Invalid profile'; setval "$DESIRED" profile "$2"; setval "$DESIRED" mode manual; change=yes;;
  auto) case "$2" in on) setval "$DESIRED" mode auto;; off) setval "$DESIRED" profile "$(choose "$CURRENT")"; setval "$DESIRED" mode manual;; *) fail 'Expected on/off';; esac; change=yes;;
  network) case "$2" in enroll) [ "$netkind" = wifi ] && [ "$fingerprint" != none ] || fail 'No validated, identifiable default Wi-Fi'; setval "$DESIRED" network "$fingerprint";; clear) setval "$DESIRED" network none;; *) fail 'Expected enroll/clear';; esac; change=yes;;
@@ -208,4 +231,5 @@ printf '%s\n' "$goal" > "$STATE/.target"; mv "$STATE/.target" "$STATE/last-targe
 if [ "$mode" = apply ] || [ "$change" = yes ]; then rm -f "$STATE/auto-paused"; fi
 record "$mode -> $goal"
 echo "PASS: both families $goal (structural verification only)"
+if [ "$goal" != absent ] && [ -e "$STATE/watch-enabled" ] && [ "$mode" != auto-tick ]; then start_audit; fi
 if [ "$goal" != absent ] && [ "$(val "$CURRENT" mode)" = auto ] && [ "$mode" != auto-tick ]; then start_monitor; fi

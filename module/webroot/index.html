@@ -6,7 +6,7 @@
 <title>YS Hardening</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script>
 </head>
 <body>
-<header><div class="logo" aria-hidden="true">YS</div><div><p class="eyebrow">YOOSHASTAN STUDIOS</p><h1>YS Hardening</h1><p class="sub">1.8.0 · Adaptive security test</p></div><button id="refresh" aria-label="Refresh status" class="iconbtn">↻</button></header>
+<header><div class="logo" aria-hidden="true">YS</div><div><p class="eyebrow">YOOSHASTAN STUDIOS</p><h1>YS Hardening</h1><p class="sub">2.0.0 · Adaptive security</p></div><button id="refresh" aria-label="Refresh status" class="iconbtn">↻</button></header>
 <main>
 <div id="notice" class="notice" role="status" aria-live="polite">Connecting to the local root bridge…</div>
 <section id="status" class="page">
@@ -28,8 +28,10 @@
 </section>
 <section id="settings" class="page" hidden>
  <h2>Settings &amp; recovery</h2><article><h3>Appearance</h3><label for="theme">Theme</label><select id="theme"><option value="pink">Candy Pink</option><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></select></article>
+ <article><h3>Integrity watch</h3><p id="watchDetail">Not checked</p><p class="muted">Optional read-only check every 60 seconds. It never repairs rules or changes profiles. Results can be stale or transitional.</p><div class="buttons"><button id="watchToggle">Enable</button><button id="auditNow" class="secondary">Check now</button></div></article>
+ <article><h3>Configuration backup</h3><p id="backupDetail">Not checked</p><p class="muted">Root-only local snapshot of profiles, enrolled network and trusted addresses. One backup slot; saving replaces it. Restore offline with Wonhee stopped.</p><div class="buttons"><button id="backup">Save backup</button><button id="restoreBackup" class="secondary">Restore backup</button></div></article>
  <article><h3>Recovery</h3><p class="muted">Stop Wonhee, enable airplane mode and turn Wi-Fi off before recovery. Apply reconciles only recognized rule sets to the saved configuration; unexpected or duplicate rules are refused.</p><button id="apply">Apply / reconcile rules</button><hr><p class="muted">Emergency stop removes only exact-owned hardening rules and disables boot installation. Native AFWall+ and Wonhee rules are not intentionally changed. To reenable, use the module manager and reboot offline.</p><button id="stop" class="danger">Disable hardening</button></article>
- <article><h3>About this build</h3><p>Device-test candidate for FolkPatch / APatch. No guaranteed early-boot protection or continuous enforcement. Auto selection is not continuous integrity repair.</p><p class="muted">Offline UI · No CDN · No analytics · No APK</p></article>
+ <article><h3>About this build</h3><p>Release candidate for FolkPatch / APatch. No guaranteed early-boot protection or continuous enforcement. Auto selection is not continuous integrity repair.</p><p class="muted">Offline UI · No CDN · No analytics · No APK</p></article>
 </section>
 </main>
 <nav aria-label="Module navigation"><button data-page="status" aria-current="page"><span>◈</span>Status</button><button data-page="profiles"><span>◉</span>Profiles</button><button data-page="devices"><span>⌂</span>Devices</button><button data-page="activity"><span>≋</span>Activity</button><button data-page="settings"><span>⚙</span>Settings</button></nav>
