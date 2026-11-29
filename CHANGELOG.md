@@ -1,3 +1,8 @@
+# v2.2.0 (22100) — unpublished final candidate
+
+- Final version labels and documentation; no enforcement logic changes from RC1.
+- RC1 source synchronized; GitHub CI run 46236005646 succeeded. Owner-reported six of seven final acceptance checks passed; custom inbound restrictions pending real-device packet validation. Final package acceptance and public asset verification remain pending. Stable manifest unchanged.
+
 # v2.2.0 RC1 (22010)
 
 - Fix Android shell network type extraction by explicitly selecting the parser prefix and splitting only its short Wi-Fi fingerprint material with cut. Preserve the previous fingerprint bytes and conservative Public fallback. Add a fingerprint-availability boolean without exposing identifiers.
