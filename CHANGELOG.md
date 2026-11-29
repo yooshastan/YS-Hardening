@@ -1,9 +1,27 @@
+# v2.2.0 (22100) — unpublished final candidate
+
+- Final version labels and documentation; no enforcement logic changes from RC1.
+- RC1 source synchronized; GitHub CI run 46236005646 succeeded. Owner-reported six of seven final acceptance checks passed; custom inbound restrictions pending real-device packet validation. Final package acceptance and public asset verification remain pending. Stable manifest unchanged.
+
+# v2.2.0 RC1 (22010)
+
+- Fix Android shell network type extraction by explicitly selecting the parser prefix and splitting only its short Wi-Fi fingerprint material with cut. Preserve the previous fingerprint bytes and conservative Public fallback. Add a fingerprint-availability boolean without exposing identifiers.
+- Owner-reported Beta 1 lifecycle sample: early Cellular installation at 23:56:43, normal Public reconciliation at 23:57:02, both address families matched, both monitoring processes observed and audit passed. These observations do not establish pre-network or continuous protection.
+- No change to firewall templates, recovery limits, or stable update manifest. RC1 owner-reported network detection, profile transitions, trusted-device permissions, bounded recovery and AFWall+/Wonhee coexistence passed. Custom inbound restrictions remain untested on device; GitHub CI and broader manager validation remain pending. See RC1-ACCEPTANCE.md.
+
+# v2.2.0 Beta 1 (22001)
+
+- Preserve the six baseline filtering templates and v2.1 manager installer families.
+- Add optional multiple trusted networks, scoped inbound denies and Home-only trusted-device services.
+- Add opt-in late-start Cellular protection attempt, missing-hook detection, bounded automatic recovery, worker heartbeat/PID signals, local timeline and optional faster polling.
+- Extend host simulations; new physical-device acceptance remains pending. No stable update-feed change, no LSPosed dependency or measured battery improvement. See ADVANCED-BETA.md for limitations and rollback.
+
 # Changelog — v2.0.0
 
 - Freeze RC1 firewall templates, controller logic, profile selection, monitor and WebUI behavior.
 - Update module version to 2.0.0 (20000) and prepare manager update metadata.
 - Document recovery, device verification, supported environments and publication steps.
-- RC1 passed all eight owner-reported acceptance checks on FolkPatch. Owner-reported device acceptance: 10/10 passed on Pixel 8a running FolkPatch, including upgrade/configuration preservation, WebUI/integrity monitoring, backup/restore, automatic profiles/trusted devices, emergency disable/removal, reenable/reboot restoration, AFWall+ compatibility, Wonhee routing/migration, sampled IP/DNS leak checks, and RCS/Wi-Fi calling. This is device-specific acceptance, not universal compatibility or continuous protection proof. Public release pending.
+- RC1 passed all eight owner-reported acceptance checks on FolkPatch. Final v2.0.0 device acceptance passed (10/10 owner-reported) and the public release was published.
 - No new firewall restrictions, LSPosed dependency, early-boot guarantee or added root-manager support.
 
 # v1.9.0-rc1

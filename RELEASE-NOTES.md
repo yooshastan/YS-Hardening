@@ -1,12 +1,13 @@
-# YS Hardening 2.0.0
+# YS Hardening 2.2.0 — release candidate for final acceptance
 
-Independent inbound firewall hardening for rooted Android by Yooshastan Studios.
+Version code 22100. This unpublished package contains the RC1 enforcement and configuration logic unchanged, with final version labels and updated documentation.
 
-- Home, Public and Cellular profiles, optional automatic selection and Home-only trusted KDE Connect exceptions.
-- Local module WebUI with Candy Pink, dark and light themes, diagnostics and configuration recovery.
-- Independent IPv4/IPv6 owned-chain installation; no global OUTPUT policy, DNS, routing or SELinux changes by the controller.
-- Optional read-only integrity watch; no automatic rule repair.
+- Earlier boot attempt using the Cellular profile, followed by normal boot reconciliation.
+- Multiple trusted network fingerprints, scoped inbound service restrictions and Home-only trusted-device service permissions.
+- Optional bounded recovery of recognized missing owned hooks/chains; unknown or duplicate rules are refused.
+- Integrity watch, worker health observations and optional faster network polling.
+- FolkPatch device acceptance on Pixel 8a: six of seven RC1 final checks passed, one untested (custom inbound service restrictions). See RC1-ACCEPTANCE.md for details. The RC1 GitHub CI run 46236005646 completed successfully.
+- APatch, Magisk and KernelSU-family support remains experimental. No guarantee of pre-network or continuous protection, battery savings or other manager compatibility.
+- Independent inbound filtering; not a VPN or replacement for AFWall+. Network fingerprints and IP selectors are not authenticated identities.
 
-FolkPatch on Pixel 8a was device-tested on RC1 (8/8) and v2.0.0 (10/10 owner-reported checks). APatch-compatible installer; Magisk and KernelSU not supported by this build. Final 2.0.0 device acceptance and recovery passed; release assets must be verified before publishing. Source license: Apache-2.0. Automatic selection is opt-in. Network fingerprints and trusted addresses are heuristic selectors, not authenticated identities. Installation occurs after boot completion; no guarantee of early-boot or continuous transition protection. Not a VPN or replacement for AFWall+ application permissions.
-
-Install offline with Wonhee stopped. Keep AFWall+ custom script fields empty. Retain RC1 and verify integrity before reconnecting. See README and RELEASING for recovery.
+Keep RC1 and the pre-v2.2 rollback configuration. Install via the root manager offline with Wonhee stopped. See ADVANCED-BETA.md for configuration, limitations and rollback instructions. No stable distribution until the final package passes device acceptance, including custom inbound restrictions, and the release asset is verified. The public update feed remains on 2.0.0.
