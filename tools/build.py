@@ -2,7 +2,7 @@
 """Package source-only module, no runtime configuration, logs or test data."""
 import pathlib, zipfile, hashlib, stat
 root=pathlib.Path(__file__).resolve().parents[1]; source=root/'module'; out=root/'dist';out.mkdir(exist_ok=True)
-name='YS-Hardening-v2.1.0-beta1.zip'; target=out/name
+name='YS-Hardening-v2.2.0-rc1.zip'; target=out/name
 with zipfile.ZipFile(target,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
     for p in sorted(source.rglob('*')):
         if not p.is_file():continue

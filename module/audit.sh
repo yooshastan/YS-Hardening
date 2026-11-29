@@ -8,10 +8,17 @@ export PATH
 STATE=/data/adb/ys_hardening_state
 LOCK=/dev/.ys-hardening-audit
 mkdir "$LOCK" 2>/dev/null || exit 0
-trap 'rmdir "$LOCK"' EXIT
+trap 'rm -f "$LOCK/heartbeat" "$LOCK/pid" "$LOCK/repair-result"; rmdir "$LOCK"' EXIT
 trap 'exit 0' HUP INT TERM
+printf '%s\n' "$$" > "$LOCK/pid"
 active(){ [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ] && [ -e "$STATE/watch-enabled" ]; }
 while active; do
+    date +%s > "$LOCK/heartbeat"
     /system/bin/sh "$MODDIR/control.sh" audit-check >/dev/null 2>&1
+    if active && [ -e "$STATE/repair-enabled" ] && [ ! -e "$STATE/repair-paused" ]; then
+        /system/bin/sh "$MODDIR/control.sh" repair-tick > "$LOCK/repair-result" 2>&1
+        rc=$?
+        if [ "$rc" -ne 0 ] && [ "$rc" -ne 75 ]; then cp "$LOCK/repair-result" "$STATE/repair-error.log"; touch "$STATE/repair-paused"; fi
+    fi
     sleep 60
 done
