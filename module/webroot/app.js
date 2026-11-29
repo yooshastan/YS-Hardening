@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const base = '/system/bin/sh /data/adb/modules/ys_hardening/webui.sh ';
-const fixed = new Set(['status','diagnostics','counters','apply','stop','profile home','profile public','profile cellular','auto on','auto off','network enroll','network clear']);
+const fixed = new Set(['status','diagnostics','counters','apply','stop','profile home','profile public','profile cellular','auto on','auto off','network enroll','network clear','watch on','watch off','audit-check','backup','restore-config']);
 let state = {}, busy = false, serial = 0, bridgeStalled = false;
 const txt = (id,value) => {$(id).textContent = String(value);};
 function notice(message) {txt('notice',message);}
@@ -29,6 +29,9 @@ function render(next,code) {
   txt('network',({wifi:'Wi-Fi',cellular:'Cellular',unknown:'Unknown'})[next.detected]||'Unknown');txt('networkDetail','Target: '+(next.target||'unknown')+(next.network_match==='yes'?' · enrolled Wi-Fi match':''));txt('mode',next.mode||'Unknown');
   const anchors=(prefix)=>[next[prefix+'4'],next[prefix+'6']].filter(v=>v==='anchor-present').length+' / 2 observed';
   txt('afwall',anchors('afwall'));txt('wonhee',anchors('wonhee'));txt('selinux',next.selinux||'Unknown');txt('monitor',next.auto_paused==='yes'?'Paused — review':next.monitor_lock==='present'?'Lock present':'Not observed');
+  const age=next.audit_time?Math.max(0,Math.floor(Date.now()/1000)-Number(next.audit_time)):null;
+  txt('watchDetail',(next.watch==='yes'?'Enabled':'Disabled')+' · last result: '+(next.audit_result||'not-run')+(age!==null&&Number.isFinite(age)?' ('+age+'s ago'+(age>150?', stale':'')+')':''));txt('watchToggle',next.watch==='yes'?'Disable':'Enable');
+  txt('backupDetail',next.backup==='yes'?'Local backup available':'No local backup');
   txt('autoDetail',next.mode==='auto'?'Opted in · '+(next.auto_paused==='yes'?'paused':'experimental'):'Disabled · manual override');txt('autoToggle',next.mode==='auto'?'Disable':'Enable');
   txt('enrollment',next.network_enrolled==='yes'?'One Wi-Fi fingerprint enrolled'+(next.network_match==='yes'?' · matches current network':' · not matched'):'No trusted Wi-Fi enrolled');
   document.querySelectorAll('[data-profile]').forEach(b=>{b.classList.toggle('selected',next.mode==='manual'&&next.profile===b.dataset.profile);b.setAttribute('aria-pressed',String(next.mode==='manual'&&next.profile===b.dataset.profile));});
@@ -45,6 +48,10 @@ $('autoToggle').addEventListener('click',()=>{if(state.mode==='auto')mutate('aut
 $('enroll').addEventListener('click',()=>mutate('network enroll','Enroll the current validated default Wi-Fi? Only do this on your own trusted network. SSID/BSSID/gateway are not authenticated identities.'));
 $('clearNetwork').addEventListener('click',()=>mutate('network clear','Forget the enrolled Wi-Fi fingerprint? Automatic mode will use Public for Wi-Fi.'));
 $('addDevice').addEventListener('click',()=>{const ip=$('address').value.trim();if(!/^[0-9a-fA-F:.]{1,39}$/.test(ip)){notice('Enter a literal private IPv4 or local IPv6 address.');return;}mutate('device add '+ip,'Allow this IP as a KDE Connect selector in Home only? The address is not authenticated.');});
+$('watchToggle').addEventListener('click',()=>mutate('watch '+(state.watch==='yes'?'off':'on'),'Change optional read-only integrity watch?'));
+$('auditNow').addEventListener('click',()=>run(async()=>{const res=await exec('audit-check');$('report').value=res.out+'\n'+res.err;await refresh();notice(res.code===0?'Audit completed; review result.':'Audit requires attention.');}));
+$('backup').addEventListener('click',()=>mutate('backup','Save configuration locally, replacing any previous backup?'));
+$('restoreBackup').addEventListener('click',()=>mutate('restore-config','Restore saved configuration? Stop Wonhee and go offline first. The saved mode may be automatic.'));
 $('apply').addEventListener('click',()=>mutate('apply','Reconcile recognized rules to saved configuration? Stop Wonhee and go offline first.'));
 $('stop').addEventListener('click',()=>mutate('stop','Disable YS Hardening and remove its owned rules? Stop Wonhee and go offline first. This reduces inbound protection.'));
 for(const command of ['counters','diagnostics'])$(command).addEventListener('click',()=>run(async()=>{notice('Collecting local report…');const res=await exec(command);$('report').value=res.out+'\n'+res.err;notice(res.code===0?'Report ready. Review before sharing.':'Report returned '+res.code+'.');}));
