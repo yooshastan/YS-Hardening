@@ -119,7 +119,7 @@ network_observe
 saved=$(val "$CURRENT" profile); savedmode=$(val "$CURRENT" mode)
 case "$mode" in
  status|diagnostics|audit-check)
-    echo 'version=2.0.0'; echo "profile=$saved"; echo "mode=$savedmode"; echo "detected=$netkind"; echo "target=$(choose "$CURRENT")"
+    echo 'version=2.1.0-beta1'; case "$(cat "$MODDIR/manager-family" 2>/dev/null)" in apatch-family) echo 'manager_family=apatch-family';; kernelsu-family) echo 'manager_family=kernelsu-family';; magisk) echo 'manager_family=magisk';; *) echo 'manager_family=unknown';; esac; echo "android_api=$(/system/bin/getprop ro.build.version.sdk 2>/dev/null || true)"; echo "kernel_release=$(uname -r 2>/dev/null || true)"; echo "profile=$saved"; echo "mode=$savedmode"; echo "detected=$netkind"; echo "target=$(choose "$CURRENT")"
     if [ "$(val "$CURRENT" network)" = none ]; then echo 'network_enrolled=no'; else echo 'network_enrolled=yes'; fi
     if [ "$fingerprint" != none ] && [ "$fingerprint" = "$(val "$CURRENT" network)" ]; then echo 'network_match=yes'; else echo 'network_match=no'; fi
     grep '^device[46]=' "$CURRENT" || :

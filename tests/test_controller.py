@@ -92,4 +92,49 @@ class Controller(unittest.TestCase):
     (self.root/'fail6').unlink();self.runctl('apply');self.check('public');self.runctl('restore-config');self.check('home')
  def test_baseline_preserved(self):
     self.runctl('apply');self.check('home')
+
+class ManagerCompatibility(unittest.TestCase):
+ def setUp(self):
+    self.temp=tempfile.TemporaryDirectory();self.root=pathlib.Path(self.temp.name)
+    self.module=self.root/'module';self.module.mkdir()
+    self.bin=self.root/'bin';self.bin.mkdir()
+    self.env=dict(os.environ,MODPATH=str(self.module),PATH=str(self.bin)+':/usr/bin:/bin')
+    for key in ('APATCH','KSU','MAGISK_VER','MAGISK_VER_CODE','BOOTMODE'):
+        self.env.pop(key,None)
+    p=self.module/'customize.sh';p.write_text((MODULE/'customize.sh').read_text().replace('/data/adb/',str(self.root)+'/adb/'))
+    p=self.module/'service.sh';p.write_text((MODULE/'service.sh').read_text().replace('/system/bin/getprop',str(self.bin/'getprop')).replace('/system/bin/sh','/bin/sh').replace('-lt 300','-lt 2'))
+    (self.module/'boot-completed.sh').write_text('#!/bin/sh\nprintf applied > "'+str(self.root/'boot-called')+'"\n')
+    for name,script in {'getprop':'echo "${YS_BOOT_COMPLETED:-0}"','sleep':':'}.items():
+        p=self.bin/name;p.write_text('#!/bin/sh\n'+script+'\n');p.chmod(0o755)
+ def tearDown(self):self.temp.cleanup()
+ def install(self,**flags):
+    env=dict(self.env,**flags)
+    cmd='abort(){ echo "$*" >&2; exit 9; }; ui_print(){ :; }; set_perm(){ :; }; set_perm_recursive(){ :; }; . "$MODPATH/customize.sh"'
+    return subprocess.run(['/bin/sh','-c',cmd],env=env,capture_output=True,text=True,timeout=5)
+ def service(self,**flags):
+    return subprocess.run(['/bin/sh',str(self.module/'service.sh')],env=dict(self.env,**flags),capture_output=True,text=True,timeout=5)
+ def test_installer_family_precedence(self):
+    for flags,expected in [
+        (dict(APATCH='true',MAGISK_VER_CODE='27000',BOOTMODE='true'),'apatch-family'),
+        (dict(KSU='true',MAGISK_VER_CODE='25200',BOOTMODE='true'),'kernelsu-family'),
+        (dict(MAGISK_VER_CODE='30000',BOOTMODE='true'),'magisk')]:
+        r=self.install(**flags);self.assertEqual(r.returncode,0,r.stderr);self.assertEqual((self.module/'manager-family').read_text().strip(),expected)
+    self.assertFalse((self.root/'boot-called').exists())
+ def test_unknown_and_recovery_refused(self):
+    for flags in ({},{'MAGISK_VER_CODE':'bad','BOOTMODE':'true'},{'MAGISK_VER_CODE':'30000','BOOTMODE':'false'}):
+        r=self.install(**flags);self.assertEqual(r.returncode,9,r.stderr)
+        self.assertFalse((self.module/'manager-family').exists())
+ def test_magisk_boot_adapter(self):
+    self.assertEqual(self.install(MAGISK_VER_CODE='30000',BOOTMODE='true').returncode,0)
+    r=self.service(YS_BOOT_COMPLETED='0');self.assertEqual(r.returncode,1);self.assertFalse((self.root/'boot-called').exists())
+    self.assertIn('expired',(self.module/'boot.log').read_text())
+    for marker in ('disable','remove'):
+        (self.module/marker).touch();self.assertEqual(self.service(YS_BOOT_COMPLETED='1').returncode,0);self.assertFalse((self.root/'boot-called').exists());(self.module/marker).unlink()
+    self.assertEqual(self.service(YS_BOOT_COMPLETED='1').returncode,0);self.assertEqual((self.root/'boot-called').read_text(),'applied')
+ def test_native_boot_adapter_does_not_double_apply(self):
+    for family in ('apatch-family','kernelsu-family','unknown'):
+        (self.module/'manager-family').write_text(family+'\n')
+        self.assertEqual(self.service(YS_BOOT_COMPLETED='1').returncode,0)
+        self.assertFalse((self.root/'boot-called').exists())
+
 if __name__=='__main__': unittest.main(verbosity=2)
