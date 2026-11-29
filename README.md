@@ -7,8 +7,8 @@ YS Hardening is a standalone, systemless APatch/FolkPatch module designed to coe
 ## Status
 
 - v1.9.0 RC1 passed all eight owner-reported acceptance tests on a rooted Pixel 8a with FolkPatch. Retain that ZIP for rollback.
-- v2.0.0 is the release-preparation build: unchanged filtering and controller behavior, updated metadata and documentation. Final device and emergency removal tests are pending. Host simulations are not Android kernel tests.
-- FolkPatch device-tested on RC1; APatch targeted but not separately device-tested. This installer requires the APatch-compatible installer environment. KernelSU and Magisk are not supported by this installer.
+- v2.0.0 is the accepted stable build for the tested FolkPatch environment: unchanged filtering and controller behavior, updated metadata and documentation. Owner-reported device acceptance: 10/10 passed on Pixel 8a running FolkPatch, including upgrade/configuration preservation, WebUI/integrity monitoring, backup/restore, automatic profiles/trusted devices, emergency disable/removal, reenable/reboot restoration, AFWall+ compatibility, Wonhee routing/migration, sampled IP/DNS leak checks, and RCS/Wi-Fi calling. This is device-specific acceptance, not universal compatibility or continuous protection proof. Host simulations are not Android kernel tests.
+- FolkPatch device-tested on RC1 and v2.0.0; APatch targeted but not separately device-tested. This installer requires the APatch-compatible installer environment. KernelSU and Magisk are not supported by this installer.
 
 ## Installation and first test
 
@@ -57,7 +57,7 @@ node --check module/webroot/app.js
 python3 tools/build.py
 ```
 
-The tests run a simulated netfilter in temporary files, not the host firewall. The build script packages only `module/` into a flashable APM ZIP and writes a SHA-256 file. CI builds the same artifacts; it does not flash devices. Source is prepared for `yooshastan/YS-Hardening`. The update feed references intended GitHub URLs; it becomes usable only after publication and asset verification. A license must be selected by the owner before public distribution. See `RELEASING.md`.
+The tests run a simulated netfilter in temporary files, not the host firewall. The build script packages only `module/` into a flashable APM ZIP and writes a SHA-256 file. CI builds the same artifacts; it does not flash devices. Source is prepared for `yooshastan/YS-Hardening`. The update feed references intended GitHub URLs; it becomes usable only after publication and asset verification. Source is licensed under Apache-2.0; see LICENSE. See `RELEASING.md`.
 
 ## Ecosystem
 
