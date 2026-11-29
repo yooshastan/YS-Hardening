@@ -1,0 +1,20 @@
+*filter
+-F YS_AFW_IN
+-A YS_AFW_IN -s 127.0.0.0/8 -j DROP
+-A YS_AFW_IN -s 224.0.0.0/4 -j DROP
+-A YS_AFW_IN -p tcp -m tcp --tcp-flags FIN,SYN,RST,PSH,ACK,URG NONE -j DROP
+-A YS_AFW_IN -p tcp -m tcp --tcp-flags FIN,SYN,RST,PSH,ACK,URG FIN,PSH,URG -j DROP
+-A YS_AFW_IN -p tcp -m tcp --tcp-flags FIN,SYN FIN,SYN -j DROP
+-A YS_AFW_IN -p tcp -m tcp --tcp-flags SYN,RST SYN,RST -j DROP
+-A YS_AFW_IN -p tcp -m conntrack --ctstate INVALID -j DROP
+-A YS_AFW_IN -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
+-A YS_AFW_IN -p tcp -m tcp --tcp-flags FIN,SYN,RST,ACK SYN -m conntrack --ctstate NEW -j DROP
+-A YS_AFW_IN -p tcp -j DROP
+-A YS_AFW_IN -p udp -m conntrack --ctstate NEW -m multiport --dports 69,111,137,138,161,162,514,11211 -j DROP
+-A YS_AFW_IN -p udp -m conntrack --ctstate NEW -m multiport --dports 7,19,135,389,623,1434,2049 -j DROP
+-A YS_AFW_IN -i wlan+ -p udp -m udp --sport 67 --dport 68 -j RETURN
+-A YS_AFW_IN -d 224.0.0.251/32 -i wlan+ -p udp -m udp --dport 5353 -j RETURN
+-A YS_AFW_IN -i wlan+ -p udp -m conntrack --ctstate NEW -j RETURN
+-A YS_AFW_IN -p udp -m conntrack --ctstate NEW -j RETURN
+-A YS_AFW_IN -j RETURN
+COMMIT

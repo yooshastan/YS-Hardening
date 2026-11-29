@@ -1,0 +1,6 @@
+id=ys_hardening
+name=YS Hardening
+version=1.8.0-test
+versionCode=10800
+author=Yooshastan Studios
+description=Independent inbound firewall hardening with local WebUI, selectable profiles, trusted KDE devices and opt-in network detection. Experimental.

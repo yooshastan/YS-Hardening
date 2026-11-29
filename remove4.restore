@@ -1,0 +1,7 @@
+*filter
+-D INPUT -i wlan+ -j YS_AFW_IN
+-D INPUT -i rmnet+ -j YS_AFW_IN
+-D INPUT -i eth+ -j YS_AFW_IN
+-F YS_AFW_IN
+-X YS_AFW_IN
+COMMIT

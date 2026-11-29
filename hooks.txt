@@ -1,0 +1,3 @@
+-A INPUT -i eth+ -j YS_AFW_IN
+-A INPUT -i rmnet+ -j YS_AFW_IN
+-A INPUT -i wlan+ -j YS_AFW_IN
