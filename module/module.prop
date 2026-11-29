@@ -1,7 +1,7 @@
 id=ys_hardening
 name=YS Hardening
-version=2.0.0
-versionCode=20000
+version=2.1.0-beta1
+versionCode=21001
 author=Yooshastan Studios
-description=Independent inbound firewall hardening with local WebUI, selectable profiles, trusted KDE devices and opt-in network detection. Optional read-only integrity watch and local configuration recovery.
+description=Compatibility beta. Independent inbound firewall hardening with local WebUI, selectable profiles, trusted KDE devices and opt-in network detection. Optional read-only integrity watch and local configuration recovery.
 updateJson=https://raw.githubusercontent.com/yooshastan/YS-Hardening/main/update.json
