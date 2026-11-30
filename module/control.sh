@@ -23,6 +23,9 @@ trap 'rm -rf "$LOCK"' EXIT
 trap 'exit 1' HUP INT TERM
 [ ! -L "$STATE" ] || fail 'State path is a symlink'
 mkdir -p "$STATE"; chmod 700 "$STATE"
+if [ "$mode" = audit-check ]; then
+    printf 'audit_result=attention\naudit_time=%s\n' "$(date +%s)" > "$LOCK/audit"; mv "$LOCK/audit" "$STATE/audit-result"
+fi
 valid_profile(){ case "$1" in home|public|cellular) return 0;; *) return 1;; esac; }
 canon(){ printf '%s\n' "$1" | awk -f "$MODDIR/address.awk"; }
 port_ok(){ case "$1" in ''|*[!0-9]*|0*) return 1;; esac; [ "${#1}" -le 5 ] && [ "$1" -ge 1024 ] && [ "$1" -le 65535 ]; }
@@ -98,6 +101,11 @@ generate(){ (
     /--tcp-flags FIN,SYN,RST,ACK SYN/ { for(i=1;i<=b;i++)print deny[i]; if(profile=="home"){suffix=family==4?"/32":"/128";for(i=1;i<=n;i++){pre="-A YS_AFW_IN -s " dev[i] suffix " -i wlan+ -p ";print pre "tcp -m tcp --dport 1714:1764 -m conntrack --ctstate NEW -j RETURN";print pre "udp -m udp --dport 1716 -m conntrack --ctstate NEW -j RETURN"}for(i=1;i<=g;i++){split(grant[i],a,",");print "-A YS_AFW_IN -s " a[1] suffix " -i wlan+ -p " a[2] " -m " a[2] " --dport " a[3] " -m conntrack --ctstate NEW -j RETURN"}} }
     {print}' "$MODDIR/$p$f.txt" > "$out"
 ); }
+read_target=none
+prepare_read_goals(){
+    read_target=$(choose "$CURRENT")
+    for family in 4 6; do generate "$CURRENT" "$read_target" "$family" "$LOCK/read-goal$family"; done
+}
 inspect(){ (
     fam=$1; prefix=$2
     case "$fam" in 4) ipt=/system/bin/iptables;; 6) ipt=/system/bin/ip6tables;; esac
@@ -114,8 +122,11 @@ inspect(){ (
             [ -f "$cfg" ] || continue
             if [ "$cfg" = "$DESIRED" ] && cmp -s "$CURRENT" "$DESIRED"; then continue; fi
             for p in home public cellular; do
-                generate "$cfg" "$p" "$fam" "$prefix.candidate"
-                if cmp -s "$prefix.rules" "$prefix.candidate"; then kind=$p; break 2; fi
+                candidate=$prefix.candidate
+                if [ "$cfg" = "$CURRENT" ] && [ "$p" = "$read_target" ] && [ -f "$LOCK/read-goal$fam" ]; then
+                    candidate=$LOCK/read-goal$fam
+                else generate "$cfg" "$p" "$fam" "$candidate"; fi
+                if cmp -s "$prefix.rules" "$candidate"; then kind=$p; break 2; fi
             done
         done
     fi
@@ -162,7 +173,8 @@ if [ "$mode" = evidence ]; then
     start=$(awk 'NR==1 && $1~/^[0-9]+[.][0-9]+$/{print int($1);exit}' /proc/uptime 2>/dev/null || :)
     [ -n "$start" ] || start=unknown
     [ "$(val "$CURRENT" mode)" = manual ] || network_observe
-    target=$(choose "$CURRENT")
+    prepare_read_goals
+    target=$read_target
     echo 'schema=ys-local-evidence-2'
     echo 'source=local-controller'
     echo 'core=not-connected'
@@ -180,12 +192,11 @@ if [ "$mode" = evidence ]; then
         result=unknown
         placement=unknown
         if inspect "$family" "$LOCK/evidence$family" 2>/dev/null; then
-            generate "$CURRENT" "$target" "$family" "$LOCK/evidence-goal$family"
             if [ "$(cat "$LOCK/evidence$family.kind")" = absent ]; then
                 result=absent
             elif [ -s "$LOCK/evidence$family.missing" ]; then
                 result=missing-hooks
-            elif cmp -s "$LOCK/evidence-goal$family" "$LOCK/evidence$family.rules"; then
+            elif cmp -s "$LOCK/read-goal$family" "$LOCK/evidence$family.rules"; then
                 result=match
                 placement=$(cat "$LOCK/evidence$family.placement")
             else result=profile-mismatch; fi
@@ -206,14 +217,13 @@ if [ "$mode" = evidence ]; then
 fi
 # Periodic audit needs structural checks, not interactive status.
 if [ "$mode" = audit-check ]; then
-    printf 'audit_result=attention\naudit_time=%s\n' "$(date +%s)" > "$LOCK/audit"; mv "$LOCK/audit" "$STATE/audit-result"
+    prepare_read_goals
     read_states
-    target=$(choose "$CURRENT")
+    target=$read_target
     integrity=pass
     if [ -e "$PENDING" ] || [ -e "$MODDIR/disable" ] || [ -e "$MODDIR/remove" ]; then integrity=attention; fi
     for family in 4 6; do
-        generate "$CURRENT" "$target" "$family" "$LOCK/goal$family"
-        if [ -s "$LOCK/live$family.missing" ] || ! cmp -s "$LOCK/goal$family" "$LOCK/live$family.rules"; then integrity=attention; fi
+        if [ -s "$LOCK/live$family.missing" ] || ! cmp -s "$LOCK/read-goal$family" "$LOCK/live$family.rules"; then integrity=attention; fi
     done
     printf 'audit_result=%s\naudit_time=%s\n' "$integrity" "$(date +%s)" > "$LOCK/audit"; mv "$LOCK/audit" "$STATE/audit-result"
     echo "integrity=$integrity"
@@ -222,7 +232,7 @@ fi
 saved=$(val "$CURRENT" profile); savedmode=$(val "$CURRENT" mode)
 case "$mode" in
  status|diagnostics)
-    echo 'version=2.3.0-beta2'; case "$(cat "$MODDIR/manager-family" 2>/dev/null)" in apatch-family) echo 'manager_family=apatch-family';; kernelsu-family) echo 'manager_family=kernelsu-family';; magisk) echo 'manager_family=magisk';; *) echo 'manager_family=unknown';; esac; echo "android_api=$(/system/bin/getprop ro.build.version.sdk 2>/dev/null || true)"; echo "kernel_release=$(uname -r 2>/dev/null || true)"; echo "profile=$saved"; echo "mode=$savedmode"; echo "detected=$netkind"; echo "target=$(choose "$CURRENT")"
+    echo 'version=2.3.0-rc1'; case "$(cat "$MODDIR/manager-family" 2>/dev/null)" in apatch-family) echo 'manager_family=apatch-family';; kernelsu-family) echo 'manager_family=kernelsu-family';; magisk) echo 'manager_family=magisk';; *) echo 'manager_family=unknown';; esac; echo "android_api=$(/system/bin/getprop ro.build.version.sdk 2>/dev/null || true)"; echo "kernel_release=$(uname -r 2>/dev/null || true)"; echo "profile=$saved"; echo "mode=$savedmode"; echo "detected=$netkind"; echo "target=$(choose "$CURRENT")"
     if [ "$(val "$CURRENT" network)" = none ]; then echo 'network_enrolled=no'; else echo 'network_enrolled=yes'; fi
     if [ "$fingerprint" != none ]; then echo 'fingerprint_available=yes'; else echo 'fingerprint_available=no'; fi
     if network_match "$CURRENT"; then echo 'network_match=yes'; else echo 'network_match=no'; fi
@@ -247,7 +257,9 @@ case "$mode" in
             esac
         fi
         echo "$worker"_age="$age"
-        if [ -r "$worker_dir/metrics" ]; then
+        if [ "$worker_state" = observed ] && [ -r "$worker_dir/metrics" ]; then
+            epoch=$(cat "$worker_dir/epoch" 2>/dev/null || :)
+            case "$epoch" in ''|*[!0-9a-f-]*) :;; *) echo "$worker"_epoch="$epoch";; esac
             awk -v w="$worker" 'NF==4&&$1~/^[0-9]+$/&&$2~/^[0-9]+$/&&$3~/^[0-9]+$/&&$4~/^[0-9]+$/ {print w "_attempts=" $1;print w "_busy=" $2;print w "_errors=" $3;print w "_elapsed_s=" $4}' "$worker_dir/metrics" || :
         fi
     done
@@ -262,10 +274,11 @@ case "$mode" in
     if [ -e "$STATE/watch-enabled" ]; then echo 'watch=yes'; else echo 'watch=no'; fi
     if [ -f "$STATE/audit-result" ]; then cat "$STATE/audit-result"; else echo 'audit_result=not-run'; fi
     if [ -f "$STATE/backup.conf" ]; then echo 'backup=yes'; else echo 'backup=no'; fi
+    prepare_read_goals
     read_states
-    target=$(choose "$CURRENT")
+    target=$read_target
     for family in 4 6; do
-        generate "$CURRENT" "$target" "$family" "$LOCK/goal$family"
+        cp "$LOCK/read-goal$family" "$LOCK/goal$family"
         echo "rules$family=$(wc -l < "$LOCK/live$family.rules" | tr -d ' ')"
         echo "missing$family=$(wc -l < "$LOCK/live$family.missing" | tr -d ' ')"
         echo "preceding$family=$(cat "$LOCK/live$family.preceding")"

@@ -18,7 +18,7 @@ set_perm_recursive "$MODPATH" 0 0 0755 0644
 for script in control.sh boot-completed.sh service.sh uninstall.sh monitor.sh audit.sh webui.sh; do set_perm "$MODPATH/$script" 0 0 0755; done
 printf '%s\n' "$ys_manager" > "$MODPATH/manager-family" || abort 'Unable to record installer family.'
 set_perm "$MODPATH/manager-family" 0 0 0644
-ui_print "YS Hardening 2.3.0 Beta 2: $ys_manager; no live rules changed by installer."
+ui_print "YS Hardening 2.3.0 RC1: $ys_manager; no live rules changed by installer."
 ui_print 'Keep AFWall+ custom startup/shutdown scripts empty.'
 ui_print 'First reboot offline; verify status before reconnecting.'
 ui_print 'Automatic selection is opt-in. Use manager WebUI if available, otherwise ADB.'

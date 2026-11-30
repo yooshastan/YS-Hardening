@@ -22,9 +22,10 @@ function parse(out) {
   out.split(/\r?\n/).forEach(line=>{const m=line.match(/^([a-z][a-z0-9_]*)=(.*)$/);if(!m)return;if(m[1]==='device4'||m[1]==='device6')next.devices.push(m[2]);else if(m[1]==='event')next.events.push(m[2]);else if(m[1]==='deny')next.denies.push(m[2]);else if(m[1]==='grant4'||m[1]==='grant6')next.grants.push(m[2]);else next[m[1]]=m[2];});return next;
 }
 function render(next,code) {
-  state=next;const good=code===0&&next.integrity==='pass'&&next.enabled==='yes';
+  state=next;const good=code===0&&next.integrity==='pass'&&next.enabled==='yes'&&next.pending==='no';
   txt('health',good?'Owned rules match':'Attention required');$('health').className=good?'good':'warning';
   txt('healthDetail',good?'Exact owned rules match the selected profile; packet behavior is not verified.':'Not verified, disabled, transitioning or mismatched. Review diagnostics.');
+  if(good&&[next.placement4,next.placement6].some(p=>p!=='first'))txt('healthDetail','Owned rules match; earlier INPUT rules may prevent traversal. Packet behavior is not verified.');
   txt('ipv4',next.ipv4||'Unknown');txt('ipv6',next.ipv6||'Unknown');txt('rules4',(next.rules4||'—')+' rules');txt('rules6',(next.rules6||'—')+' rules');
   txt('network',({wifi:'Wi-Fi',cellular:'Cellular',unknown:'Unknown'})[next.detected]||'Unknown');txt('networkDetail','Target: '+(next.target||'unknown')+(next.network_match==='yes'?' · enrolled Wi-Fi match':''));txt('mode',next.mode||'Unknown');
   const anchors=(prefix)=>[next[prefix+'4'],next[prefix+'6']].filter(v=>v==='anchor-present').length+' / 2 observed';
