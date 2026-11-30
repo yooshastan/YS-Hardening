@@ -1,7 +1,7 @@
 id=ys_hardening
 name=YS Hardening
-version=2.2.0
-versionCode=22100
+version=2.3.0-beta1
+versionCode=23001
 author=Yooshastan Studios
 description=Advanced protection. Independent inbound firewall hardening with local WebUI, trusted networks and devices, scoped service policies, optional earlier boot and bounded integrity recovery.
 updateJson=https://raw.githubusercontent.com/yooshastan/YS-Hardening/main/update.json

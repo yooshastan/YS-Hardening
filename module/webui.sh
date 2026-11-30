@@ -4,7 +4,7 @@ set -eu
 MODDIR=${0%/*}
 [ "$#" -gt 0 ] || exit 2
 case "$1" in
- status|diagnostics|counters|apply|stop|backup|restore-config|audit-check) [ "$#" = 1 ] || exit 2;;
+ status|evidence|diagnostics|counters|apply|stop|backup|restore-config|audit-check) [ "$#" = 1 ] || exit 2;;
  profile) [ "$#" = 2 ] || exit 2; case "$2" in home|public|cellular) :;; *) exit 2;; esac;;
  auto|watch|early|repair|fast-poll) [ "$#" = 2 ] || exit 2; case "$2" in on|off) :;; *) exit 2;; esac;;
  network) [ "$#" = 2 ] || exit 2; case "$2" in enroll|forget|clear) :;; *) exit 2;; esac;;

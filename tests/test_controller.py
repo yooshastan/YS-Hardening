@@ -138,6 +138,30 @@ class Controller(unittest.TestCase):
     self.runctl('apply');self.runctl('policy','add','home','wlan','udp','9999');self.runctl('backup');self.runctl('policy','remove','home','wlan','udp','9999');self.check('home');(self.root/'fail6').touch();self.runctl('restore-config',ok=False);(self.root/'fail6').unlink();self.runctl('apply');self.check('home');self.runctl('restore-config');self.assertIn('deny=home,wlan,udp,9999',self.runctl('status'))
     p=self.root/'rules4';lines=p.read_text().splitlines();lines.insert(2,'-A INPUT -j afwall-input');p.write_text('\n'.join(lines)+'\n');self.assertRegex(self.runctl('status'),r'preceding4=[1-9]');self.runctl('apply');self.assertEqual(p.read_text().splitlines(),lines)
 
+ def test_local_evidence_no_policy_mutation(self):
+    self.runctl('apply');self.runctl('device','add','192.168.1.20')
+    self.runctl('service','add','192.168.1.20','tcp','8080')
+    before=[(self.root/f'rules{f}').read_bytes() for f in (4,6)]
+    state={p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file()}
+    out=self.runctl('evidence',script='webui.sh')
+    for line in ('schema=ys-local-evidence-1','core=not-connected','packet_behavior=not-tested','ipv4=match','ipv6=match','structural_result=match'):
+        self.assertIn(line+'\n',out)
+    for secret in ('192.168.1.20','8080','YS_AFW_IN','device4=','grant4='):
+        self.assertNotIn(secret,out)
+    self.assertEqual(before,[(self.root/f'rules{f}').read_bytes() for f in (4,6)])
+    self.assertEqual(state,{p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file()})
+    self.runctl('evidence','unexpected',script='webui.sh',ok=False)
+ def test_local_evidence_partial_and_unknown(self):
+    self.runctl('apply');self.drop_hook(4)
+    out=self.runctl('evidence');self.assertIn('ipv4=missing-hooks\n',out);self.assertIn('ipv6=match\n',out);self.assertIn('structural_result=attention\n',out)
+    p=self.root/'rules6';p.write_text(p.read_text()+'-A INPUT -i wlan+ -j YS_AFW_IN\n');old=p.read_bytes()
+    out=self.runctl('evidence');self.assertIn('ipv6=unknown\n',out);self.assertIn('structural_result=attention\n',out);self.assertEqual(old,p.read_bytes())
+ def test_local_evidence_placement_and_disable(self):
+    self.runctl('apply');p=self.root/'rules4';lines=p.read_text().splitlines();lines.insert(2,'-A INPUT -j afwall-input');p.write_text('\n'.join(lines)+'\n')
+    out=self.runctl('evidence');self.assertIn('placement4=preceding-rules\n',out);self.assertIn('structural_result=attention\n',out)
+    self.runctl('stop');out=self.runctl('evidence');self.assertIn('enabled=no\n',out);self.assertIn('ipv4=absent\n',out);self.assertIn('structural_result=attention\n',out)
+ def test_evidence_no_initial_config(self):
+    self.runctl('evidence',ok=False);self.assertFalse((self.state/'config').exists())
 
 class ManagerCompatibility(unittest.TestCase):
  def setUp(self):
