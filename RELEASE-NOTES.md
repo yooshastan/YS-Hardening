@@ -1,13 +1,11 @@
-# YS Hardening 2.2.0 — release candidate for final acceptance
+# YS Hardening 2.3.0 Beta 1 — independent diagnostic candidate
 
-Version code 22100. This unpublished package contains the RC1 enforcement and configuration logic unchanged, with final version labels and updated documentation.
+Version code 23001. Based on the unpublished 2.2.0 final candidate 4d04711; its final package and custom inbound packet acceptance remain outstanding. No change to rule generation, enforcement, repair budget, boot timing, update feed or Core enrollment.
 
-- Earlier boot attempt using the Cellular profile, followed by normal boot reconciliation.
-- Multiple trusted network fingerprints, scoped inbound service restrictions and Home-only trusted-device service permissions.
-- Optional bounded recovery of recognized missing owned hooks/chains; unknown or duplicate rules are refused.
-- Integrity watch, worker health observations and optional faster network polling.
-- FolkPatch device acceptance on Pixel 8a: six of seven RC1 final checks passed, one untested (custom inbound service restrictions). See RC1-ACCEPTANCE.md for details. The RC1 GitHub CI run 46236005646 completed successfully.
-- APatch, Magisk and KernelSU-family support remains experimental. No guarantee of pre-network or continuous protection, battery savings or other manager compatibility.
-- Independent inbound filtering; not a VPN or replacement for AFWall+. Network fingerprints and IP selectors are not authenticated identities.
+- Minimal local evidence in Activity and controller `evidence`: fixed fields, separate IPv4/IPv6 result and placement, bounded observation time (uptime seconds), explicit attention for unknown, absent, missing, mismatched or preceding rules, disabled or pending state. Sequential observations, not atomic and not packet proof. No raw address, rule text, telemetry or Core IPC. No cross-app export protocol.
+- Normal status uses the same netfilter snapshot for OUTPUT anchor observations rather than two extra commands per check. Performance improvement is not yet measured on device.
+- WebUI distinguishes owned-rule match from packet behavior.
+- Added host regression cases for privacy, missing config, partial/unknown evidence, preceding rules, disable and no policy/config mutation.
 
-Keep RC1 and the pre-v2.2 rollback configuration. Install via the root manager offline with Wonhee stopped. See ADVANCED-BETA.md for configuration, limitations and rollback instructions. No stable distribution until the final package passes device acceptance, including custom inbound restrictions, and the release asset is verified. The public update feed remains on 2.0.0.
+## Acceptance (offline first, FolkPatch Pixel 8a)
+Retain known-good rollback ZIP and configuration. Complete 2.2 acceptance independently before upgrading. Stop Wonhee, go offline, install via manager, reboot and verify version, state preservation, both families, WebUI reports, SELinux Enforcing and rollback. Test new inbound TCP/UDP restriction with controlled LAN peer, both IP families where supported; use fresh connections and compare baseline. Exercise AFWall+, Wonhee, LAN/Navidrome, RCS/Wi-Fi calling, boot/recovery and monitor overhead. No stable release until measured results and compatibility pass. Other root managers experimental. Core remains disconnected; authenticated consumer work and performance optimization beyond snapshot reuse remain future work.

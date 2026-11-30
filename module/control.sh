@@ -11,12 +11,12 @@ fail(){ echo "FAILED: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || fail 'root required'
 mode=${1:-status}
 case "$mode" in
- status|apply|stop|remove|counters|diagnostics|auto-tick|audit-check|backup|restore-config|early-apply|repair-tick) [ "$#" -le 1 ] || exit 2;;
+ status|evidence|apply|stop|remove|counters|diagnostics|auto-tick|audit-check|backup|restore-config|early-apply|repair-tick) [ "$#" -le 1 ] || exit 2;;
  profile|auto|network|watch|early|repair|fast-poll) [ "$#" = 2 ] || exit 2;;
  device) [ "$#" = 3 ] || exit 2;;
  service) [ "$#" = 5 ] || exit 2;;
  policy) [ "$#" = 6 ] || exit 2;;
- *) fail 'Usage: status | apply | stop | remove | counters | diagnostics | backup | restore-config | watch/early/repair/fast-poll on/off | profile home/public/cellular | auto on/off | network enroll/forget/clear | device add/remove ADDRESS | service add/remove ADDRESS PROTO PORT | policy add/remove PROFILE IFACE PROTO PORT';;
+ *) fail 'Usage: status | evidence | apply | stop | remove | counters | diagnostics | backup | restore-config | watch/early/repair/fast-poll on/off | profile home/public/cellular | auto on/off | network enroll/forget/clear | device add/remove ADDRESS | service add/remove ADDRESS PROTO PORT | policy add/remove PROFILE IFACE PROTO PORT';;
 esac
 mkdir "$LOCK" 2>/dev/null || { echo 'BUSY: another operation or stale lock' >&2; exit 75; }
 trap 'rm -rf "$LOCK"' EXIT
@@ -53,6 +53,7 @@ setval(){ sed "/^$2=/d" "$1" > "$LOCK/edit"; printf '%s=%s\n' "$2" "$3" >> "$LOC
 CURRENT=$STATE/config
 PENDING=$STATE/pending
 if [ ! -f "$CURRENT" ]; then
+    [ "$mode" != evidence ] || fail 'No saved configuration; evidence unavailable'
     initial=home
     if [ -f "$MODDIR/profile.conf" ]; then initial=$(cat "$MODDIR/profile.conf"); valid_profile "$initial" || fail 'Invalid old profile'; fi
     printf 'profile=%s\nmode=manual\nnetwork=none\n' "$initial" > "$STATE/.initial"
@@ -148,11 +149,58 @@ restore(){ (
 record(){ printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$STATE/activity.log"; tail -n 100 "$STATE/activity.log" > "$STATE/.activity"; mv "$STATE/.activity" "$STATE/activity.log"; }
 start_monitor(){ /system/bin/sh "$MODDIR/monitor.sh" </dev/null >/dev/null 2>&1 & }
 start_audit(){ /system/bin/sh "$MODDIR/audit.sh" </dev/null >/dev/null 2>&1 & }
-[ "$mode" = early-apply ] || network_observe
+[ "$mode" = early-apply ] || [ "$mode" = evidence ] || network_observe
+# Local snapshot only; deliberately not a Core protocol, token or transport.
+# Never output peer addresses, rule text, configuration hashes or raw errors.
+if [ "$mode" = evidence ]; then
+    start=$(awk 'NR==1 && $1~/^[0-9]+[.][0-9]+$/{print int($1);exit}' /proc/uptime 2>/dev/null || :)
+    [ -n "$start" ] || start=unknown
+    network_observe
+    target=$(choose "$CURRENT")
+    echo 'schema=ys-local-evidence-1'
+    echo 'source=local-controller'
+    echo 'core=not-connected'
+    echo 'packet_behavior=not-tested'
+    echo "start_uptime_s=$start"
+    enabled=yes
+    if [ -e "$MODDIR/disable" ] || [ -e "$MODDIR/remove" ]; then enabled=no; fi
+    echo "enabled=$enabled"
+    pending=no
+    [ ! -e "$PENDING" ] || pending=yes
+    echo "pending=$pending"
+    combined=match
+    [ "$enabled" = yes ] && [ "$pending" = no ] || combined=attention
+    for family in 4 6; do
+        result=unknown
+        placement=unknown
+        if inspect "$family" "$LOCK/evidence$family" 2>/dev/null; then
+            generate "$CURRENT" "$target" "$family" "$LOCK/evidence-goal$family"
+            if [ "$(cat "$LOCK/evidence$family.kind")" = absent ]; then
+                result=absent
+            elif [ -s "$LOCK/evidence$family.missing" ]; then
+                result=missing-hooks
+            elif cmp -s "$LOCK/evidence-goal$family" "$LOCK/evidence$family.rules"; then
+                result=match
+                if [ "$(cat "$LOCK/evidence$family.preceding")" = 0 ]; then placement=first; else placement=preceding-rules; fi
+            else result=profile-mismatch; fi
+        fi
+        echo "ipv$family=$result"
+        echo "placement$family=$placement"
+        [ "$result" = match ] && [ "$placement" = first ] || combined=attention
+    done
+    end=$(awk 'NR==1 && $1~/^[0-9]+[.][0-9]+$/{print int($1);exit}' /proc/uptime 2>/dev/null || :)
+    [ -n "$end" ] || end=unknown
+    echo "end_uptime_s=$end"
+    if [ "$start" = unknown ] || [ "$end" = unknown ]; then combined=attention
+    elif [ "$end" -lt "$start" ] || [ "$((end-start))" -gt 30 ]; then combined=attention; fi
+    echo "structural_result=$combined"
+    echo 'coverage=owned-rules-only'
+    exit 0
+fi
 saved=$(val "$CURRENT" profile); savedmode=$(val "$CURRENT" mode)
 case "$mode" in
  status|diagnostics|audit-check)
-    echo 'version=2.2.0'; case "$(cat "$MODDIR/manager-family" 2>/dev/null)" in apatch-family) echo 'manager_family=apatch-family';; kernelsu-family) echo 'manager_family=kernelsu-family';; magisk) echo 'manager_family=magisk';; *) echo 'manager_family=unknown';; esac; echo "android_api=$(/system/bin/getprop ro.build.version.sdk 2>/dev/null || true)"; echo "kernel_release=$(uname -r 2>/dev/null || true)"; echo "profile=$saved"; echo "mode=$savedmode"; echo "detected=$netkind"; echo "target=$(choose "$CURRENT")"
+    echo 'version=2.3.0-beta1'; case "$(cat "$MODDIR/manager-family" 2>/dev/null)" in apatch-family) echo 'manager_family=apatch-family';; kernelsu-family) echo 'manager_family=kernelsu-family';; magisk) echo 'manager_family=magisk';; *) echo 'manager_family=unknown';; esac; echo "android_api=$(/system/bin/getprop ro.build.version.sdk 2>/dev/null || true)"; echo "kernel_release=$(uname -r 2>/dev/null || true)"; echo "profile=$saved"; echo "mode=$savedmode"; echo "detected=$netkind"; echo "target=$(choose "$CURRENT")"
     if [ "$(val "$CURRENT" network)" = none ]; then echo 'network_enrolled=no'; else echo 'network_enrolled=yes'; fi
     if [ "$fingerprint" != none ]; then echo 'fingerprint_available=yes'; else echo 'fingerprint_available=no'; fi
     if network_match "$CURRENT"; then echo 'network_match=yes'; else echo 'network_match=no'; fi
@@ -193,8 +241,8 @@ case "$mode" in
         echo "missing$family=$(wc -l < "$LOCK/live$family.missing" | tr -d ' ')"
         echo "preceding$family=$(cat "$LOCK/live$family.preceding")"
         if cmp -s "$LOCK/goal$family" "$LOCK/live$family.rules"; then echo "match$family=yes"; else echo "match$family=no"; fi
-        case "$family" in 4) ipt=/system/bin/iptables;; 6) ipt=/system/bin/ip6tables;; esac
-        if "$ipt" -w 10 -S OUTPUT > "$LOCK/output$family"; then
+        # Use the same inspected snapshot; avoid an extra netfilter query per family.
+        if grep -E '^(-P OUTPUT |\-A OUTPUT )' "$LOCK/live$family.all" > "$LOCK/output$family"; then
             if grep -q 'WNE.*_anchor' "$LOCK/output$family"; then echo "wonhee$family=anchor-present"; else echo "wonhee$family=not-observed"; fi
             if grep -q -- '-j afwall$' "$LOCK/output$family"; then echo "afwall$family=anchor-present"; else echo "afwall$family=not-observed"; fi
         fi

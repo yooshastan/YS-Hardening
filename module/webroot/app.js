@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const base = '/system/bin/sh /data/adb/modules/ys_hardening/webui.sh ';
-const fixed = new Set(['status','diagnostics','counters','apply','stop','profile home','profile public','profile cellular','auto on','auto off','network enroll','network forget','network clear','early on','early off','repair on','repair off','fast-poll on','fast-poll off','watch on','watch off','audit-check','backup','restore-config']);
+const fixed = new Set(['status','evidence','diagnostics','counters','apply','stop','profile home','profile public','profile cellular','auto on','auto off','network enroll','network forget','network clear','early on','early off','repair on','repair off','fast-poll on','fast-poll off','watch on','watch off','audit-check','backup','restore-config']);
 let state = {}, busy = false, serial = 0, bridgeStalled = false;
 const txt = (id,value) => {$(id).textContent = String(value);};
 function notice(message) {txt('notice',message);}
@@ -23,8 +23,8 @@ function parse(out) {
 }
 function render(next,code) {
   state=next;const good=code===0&&next.integrity==='pass'&&next.enabled==='yes';
-  txt('health',good?'Protection intact':'Attention required');$('health').className=good?'good':'warning';
-  txt('healthDetail',good?'Exact owned rules match the selected profile.':'Not verified, disabled, transitioning or mismatched. Review diagnostics.');
+  txt('health',good?'Owned rules match':'Attention required');$('health').className=good?'good':'warning';
+  txt('healthDetail',good?'Exact owned rules match the selected profile; packet behavior is not verified.':'Not verified, disabled, transitioning or mismatched. Review diagnostics.');
   txt('ipv4',next.ipv4||'Unknown');txt('ipv6',next.ipv6||'Unknown');txt('rules4',(next.rules4||'—')+' rules');txt('rules6',(next.rules6||'—')+' rules');
   txt('network',({wifi:'Wi-Fi',cellular:'Cellular',unknown:'Unknown'})[next.detected]||'Unknown');txt('networkDetail','Target: '+(next.target||'unknown')+(next.network_match==='yes'?' · enrolled Wi-Fi match':''));txt('mode',next.mode||'Unknown');
   const anchors=(prefix)=>[next[prefix+'4'],next[prefix+'6']].filter(v=>v==='anchor-present').length+' / 2 observed';
@@ -71,7 +71,7 @@ $('backup').addEventListener('click',()=>mutate('backup','Save configuration loc
 $('restoreBackup').addEventListener('click',()=>mutate('restore-config','Restore saved configuration? Stop Wonhee and go offline first. The saved mode may be automatic.'));
 $('apply').addEventListener('click',()=>mutate('apply','Reconcile recognized rules to saved configuration? Stop Wonhee and go offline first.'));
 $('stop').addEventListener('click',()=>mutate('stop','Disable YS Hardening and remove its owned rules? Stop Wonhee and go offline first. This reduces inbound protection.'));
-for(const command of ['counters','diagnostics'])$(command).addEventListener('click',()=>run(async()=>{notice('Collecting local report…');const res=await exec(command);$('report').value=res.out+'\n'+res.err;notice(res.code===0?'Report ready. Review before sharing.':'Report returned '+res.code+'.');}));
+for(const command of ['counters','diagnostics','evidence'])$(command).addEventListener('click',()=>run(async()=>{notice('Collecting local report…');const res=await exec(command);$('report').value=res.out+'\n'+res.err;notice(res.code===0?'Report ready. Review before sharing.':'Report returned '+res.code+'.');}));
 $('copyReport').addEventListener('click',()=>run(async()=>{try{await navigator.clipboard.writeText($('report').value);notice('Report copied.');}catch(e){$('report').focus();$('report').select();notice('Report selected. Use the system copy menu.');}}));
 try{const saved=localStorage.getItem('ys-theme');if(['pink','dark','light','system'].includes(saved))document.documentElement.dataset.theme=saved;}catch(e){}$('theme').value=document.documentElement.dataset.theme;$('theme').addEventListener('change',()=>{const t=$('theme').value;if(!['pink','dark','light','system'].includes(t))return;document.documentElement.dataset.theme=t;try{localStorage.setItem('ys-theme',t);}catch(e){}});
 run(async()=>{const res=await refresh();notice(res.code===0?'Local root bridge connected.':'Root or integrity check failed. Review diagnostics.');});
