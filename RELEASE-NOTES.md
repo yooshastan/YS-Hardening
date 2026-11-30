@@ -1,11 +1,11 @@
-# YS Hardening 2.3.0 Beta 1 — independent diagnostic candidate
+# YS Hardening 2.3.0 Beta 2 — performance and compatibility candidate
 
-Version code 23001. Based on the unpublished 2.2.0 final candidate 4d04711; its final package and custom inbound packet acceptance remain outstanding. No change to rule generation, enforcement, repair budget, boot timing, update feed or Core enrollment.
+Version code 23002. Based on Beta 1 (a3cb8c4). Owner reported exact IPv4/IPv6 matches, no missing hooks, AFWall+ preceding the hooks, both workers observed, SELinux Enforcing, and evidence elapsed 2.79s. Packet enforcement and sustained overhead not established.
 
-- Minimal local evidence in Activity and controller `evidence`: fixed fields, separate IPv4/IPv6 result and placement, bounded observation time (uptime seconds), explicit attention for unknown, absent, missing, mismatched or preceding rules, disabled or pending state. Sequential observations, not atomic and not packet proof. No raw address, rule text, telemetry or Core IPC. No cross-app export protocol.
-- Normal status uses the same netfilter snapshot for OUTPUT anchor observations rather than two extra commands per check. Performance improvement is not yet measured on device.
-- WebUI distinguishes owned-rule match from packet behavior.
-- Added host regression cases for privacy, missing config, partial/unknown evidence, preceding rules, disable and no policy/config mutation.
+- Evidence schema 2 distinguishes exact sole AFWall+ predecessor from other earlier rules. Both remain attention for traversal uncertainty; no reordering or third-party policy changes.
+- Periodic audit skips interactive status overhead, uses the same structural checks and retains attention-on-unknown. Manual evidence/audit omit connectivity dump; automatic selection remains unchanged. Duplicate desired/current candidate generation avoided.
+- Worker heartbeats use monotonic uptime; process-lifetime attempts, busy exits, errors and coarse elapsed seconds count controller calls, not CPU or battery. Audit metrics include repair calls. Restart resets counts. No persistent telemetry.
+- WebUI displays placement and worker metrics. No live Core communication, enrollment or KPM. Polling intervals and repair budget unchanged.
 
-## Acceptance (offline first, FolkPatch Pixel 8a)
-Retain known-good rollback ZIP and configuration. Complete 2.2 acceptance independently before upgrading. Stop Wonhee, go offline, install via manager, reboot and verify version, state preservation, both families, WebUI reports, SELinux Enforcing and rollback. Test new inbound TCP/UDP restriction with controlled LAN peer, both IP families where supported; use fresh connections and compare baseline. Exercise AFWall+, Wonhee, LAN/Navidrome, RCS/Wi-Fi calling, boot/recovery and monitor overhead. No stable release until measured results and compatibility pass. Other root managers experimental. Core remains disconnected; authenticated consumer work and performance optimization beyond snapshot reuse remain future work.
+## Device acceptance
+Keep Beta 1 and known-good rollback configuration. Install offline with Wonhee stopped and reboot. Verify version, configuration, SELinux Enforcing, both families, minimal evidence, worker metrics, audit state, actual inbound restrictions and normal AFWall+/Wonhee/LAN/Navidrome/RCS/Wi-Fi calling. Compare repeated evidence time and worker metrics under comparable conditions. Other root managers experimental. 2.2 final release acceptance remains independently outstanding; do not publish stable.

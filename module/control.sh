@@ -102,7 +102,7 @@ inspect(){ (
     fam=$1; prefix=$2
     case "$fam" in 4) ipt=/system/bin/iptables;; 6) ipt=/system/bin/ip6tables;; esac
     "$ipt" -w 10 -S > "$prefix.all" || exit 1
-    if ! grep -qw YS_AFW_IN "$prefix.all"; then echo absent > "$prefix.kind"; : > "$prefix.owned"; : > "$prefix.rules"; cp "$MODDIR/hooks.txt" "$prefix.missing"; echo 0 > "$prefix.preceding"; exit 0; fi
+    if ! grep -qw YS_AFW_IN "$prefix.all"; then echo absent > "$prefix.kind"; : > "$prefix.owned"; : > "$prefix.rules"; cp "$MODDIR/hooks.txt" "$prefix.missing"; echo 0 > "$prefix.preceding"; echo unknown > "$prefix.placement"; exit 0; fi
     grep -w YS_AFW_IN "$prefix.all" > "$prefix.owned" || exit 1
     grep '^-A YS_AFW_IN ' "$prefix.all" > "$prefix.rules" || exit 1
     kind=
@@ -112,6 +112,7 @@ inspect(){ (
     if [ -z "$kind" ]; then
         for cfg in "$CURRENT" "$PENDING" "$DESIRED"; do
             [ -f "$cfg" ] || continue
+            if [ "$cfg" = "$DESIRED" ] && cmp -s "$CURRENT" "$DESIRED"; then continue; fi
             for p in home public cellular; do
                 generate "$cfg" "$p" "$fam" "$prefix.candidate"
                 if cmp -s "$prefix.rules" "$prefix.candidate"; then kind=$p; break 2; fi
@@ -129,7 +130,8 @@ inspect(){ (
     { echo '-N YS_AFW_IN'; cat "$prefix.rules" "$prefix.present"; } | sort > "$prefix.expected"
     sort "$prefix.owned" > "$prefix.sorted"
     cmp -s "$prefix.expected" "$prefix.sorted" || exit 1
-    awk '/^-A INPUT /{if(/-j YS_AFW_IN$/){last=other}else{other++}}END{print last+0}' "$prefix.all" > "$prefix.preceding"
+    awk '/^-A INPUT /{if(/-j YS_AFW_IN$/){last=other;badlast=bad}else{other++;if($0!="-A INPUT -j afwall-input")bad++}}END{print last+0; if(last==0)print "first";else if(last==1&&badlast==0)print "afwall-before";else print "preceding-rules"}' "$prefix.all" > "$prefix.order"
+    { read -r n; read -r p; printf '%s\n' "$n" > "$prefix.preceding"; printf '%s\n' "$p" > "$prefix.placement"; } < "$prefix.order"
     echo "$kind" > "$prefix.kind"
 ); }
 read_states(){
@@ -149,15 +151,19 @@ restore(){ (
 record(){ printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$STATE/activity.log"; tail -n 100 "$STATE/activity.log" > "$STATE/.activity"; mv "$STATE/.activity" "$STATE/activity.log"; }
 start_monitor(){ /system/bin/sh "$MODDIR/monitor.sh" </dev/null >/dev/null 2>&1 & }
 start_audit(){ /system/bin/sh "$MODDIR/audit.sh" </dev/null >/dev/null 2>&1 & }
-[ "$mode" = early-apply ] || [ "$mode" = evidence ] || network_observe
+case "$mode" in
+ early-apply|evidence) :;;
+ audit-check) [ "$(val "$CURRENT" mode)" = manual ] || network_observe;;
+ *) network_observe;;
+esac
 # Local snapshot only; deliberately not a Core protocol, token or transport.
 # Never output peer addresses, rule text, configuration hashes or raw errors.
 if [ "$mode" = evidence ]; then
     start=$(awk 'NR==1 && $1~/^[0-9]+[.][0-9]+$/{print int($1);exit}' /proc/uptime 2>/dev/null || :)
     [ -n "$start" ] || start=unknown
-    network_observe
+    [ "$(val "$CURRENT" mode)" = manual ] || network_observe
     target=$(choose "$CURRENT")
-    echo 'schema=ys-local-evidence-1'
+    echo 'schema=ys-local-evidence-2'
     echo 'source=local-controller'
     echo 'core=not-connected'
     echo 'packet_behavior=not-tested'
@@ -181,7 +187,7 @@ if [ "$mode" = evidence ]; then
                 result=missing-hooks
             elif cmp -s "$LOCK/evidence-goal$family" "$LOCK/evidence$family.rules"; then
                 result=match
-                if [ "$(cat "$LOCK/evidence$family.preceding")" = 0 ]; then placement=first; else placement=preceding-rules; fi
+                placement=$(cat "$LOCK/evidence$family.placement")
             else result=profile-mismatch; fi
         fi
         echo "ipv$family=$result"
@@ -194,13 +200,29 @@ if [ "$mode" = evidence ]; then
     if [ "$start" = unknown ] || [ "$end" = unknown ]; then combined=attention
     elif [ "$end" -lt "$start" ] || [ "$((end-start))" -gt 30 ]; then combined=attention; fi
     echo "structural_result=$combined"
+    echo 'placement_does_not_prove_traversal=yes'
     echo 'coverage=owned-rules-only'
+    exit 0
+fi
+# Periodic audit needs structural checks, not interactive status.
+if [ "$mode" = audit-check ]; then
+    printf 'audit_result=attention\naudit_time=%s\n' "$(date +%s)" > "$LOCK/audit"; mv "$LOCK/audit" "$STATE/audit-result"
+    read_states
+    target=$(choose "$CURRENT")
+    integrity=pass
+    if [ -e "$PENDING" ] || [ -e "$MODDIR/disable" ] || [ -e "$MODDIR/remove" ]; then integrity=attention; fi
+    for family in 4 6; do
+        generate "$CURRENT" "$target" "$family" "$LOCK/goal$family"
+        if [ -s "$LOCK/live$family.missing" ] || ! cmp -s "$LOCK/goal$family" "$LOCK/live$family.rules"; then integrity=attention; fi
+    done
+    printf 'audit_result=%s\naudit_time=%s\n' "$integrity" "$(date +%s)" > "$LOCK/audit"; mv "$LOCK/audit" "$STATE/audit-result"
+    echo "integrity=$integrity"
     exit 0
 fi
 saved=$(val "$CURRENT" profile); savedmode=$(val "$CURRENT" mode)
 case "$mode" in
- status|diagnostics|audit-check)
-    echo 'version=2.3.0-beta1'; case "$(cat "$MODDIR/manager-family" 2>/dev/null)" in apatch-family) echo 'manager_family=apatch-family';; kernelsu-family) echo 'manager_family=kernelsu-family';; magisk) echo 'manager_family=magisk';; *) echo 'manager_family=unknown';; esac; echo "android_api=$(/system/bin/getprop ro.build.version.sdk 2>/dev/null || true)"; echo "kernel_release=$(uname -r 2>/dev/null || true)"; echo "profile=$saved"; echo "mode=$savedmode"; echo "detected=$netkind"; echo "target=$(choose "$CURRENT")"
+ status|diagnostics)
+    echo 'version=2.3.0-beta2'; case "$(cat "$MODDIR/manager-family" 2>/dev/null)" in apatch-family) echo 'manager_family=apatch-family';; kernelsu-family) echo 'manager_family=kernelsu-family';; magisk) echo 'manager_family=magisk';; *) echo 'manager_family=unknown';; esac; echo "android_api=$(/system/bin/getprop ro.build.version.sdk 2>/dev/null || true)"; echo "kernel_release=$(uname -r 2>/dev/null || true)"; echo "profile=$saved"; echo "mode=$savedmode"; echo "detected=$netkind"; echo "target=$(choose "$CURRENT")"
     if [ "$(val "$CURRENT" network)" = none ]; then echo 'network_enrolled=no'; else echo 'network_enrolled=yes'; fi
     if [ "$fingerprint" != none ]; then echo 'fingerprint_available=yes'; else echo 'fingerprint_available=no'; fi
     if network_match "$CURRENT"; then echo 'network_match=yes'; else echo 'network_match=no'; fi
@@ -216,7 +238,18 @@ case "$mode" in
             if kill -0 "$worker_pid" 2>/dev/null && [ -r "/proc/$worker_pid/cmdline" ] && tr '\000' '\n' < "/proc/$worker_pid/cmdline" 2>/dev/null | grep -Fxq "$MODDIR/$worker.sh"; then worker_state=observed; else worker_state=unverified; fi;;
         esac
         echo "${worker}_process=$worker_state"
-        if [ -f "$hb" ]; then stamp=$(cat "$hb"); case "$stamp" in ''|*[!0-9]*) echo "${worker}_age=unknown";; *) echo "${worker}_age=$(($(date +%s)-stamp))";; esac; else echo "${worker}_age=unknown"; fi
+        age=unknown
+        if [ -f "$worker_dir/heartbeat-uptime" ]; then
+            stamp=$(cat "$worker_dir/heartbeat-uptime" 2>/dev/null || :)
+            now=$(awk 'NR==1{print int($1);exit}' /proc/uptime 2>/dev/null || :)
+            case "$stamp:$now" in *[!0-9:]*|:*|*:) :;; *)
+                if [ "$now" -ge "$stamp" ] 2>/dev/null; then age=$((now-stamp)); fi;;
+            esac
+        fi
+        echo "$worker"_age="$age"
+        if [ -r "$worker_dir/metrics" ]; then
+            awk -v w="$worker" 'NF==4&&$1~/^[0-9]+$/&&$2~/^[0-9]+$/&&$3~/^[0-9]+$/&&$4~/^[0-9]+$/ {print w "_attempts=" $1;print w "_busy=" $2;print w "_errors=" $3;print w "_elapsed_s=" $4}' "$worker_dir/metrics" || :
+        fi
     done
     if [ -e "$STATE/repair-paused" ]; then echo 'repair_paused=yes'; else echo 'repair_paused=no'; fi
     if [ -f "$STATE/early-result" ]; then cat "$STATE/early-result"; fi
@@ -229,10 +262,6 @@ case "$mode" in
     if [ -e "$STATE/watch-enabled" ]; then echo 'watch=yes'; else echo 'watch=no'; fi
     if [ -f "$STATE/audit-result" ]; then cat "$STATE/audit-result"; else echo 'audit_result=not-run'; fi
     if [ -f "$STATE/backup.conf" ]; then echo 'backup=yes'; else echo 'backup=no'; fi
-    if [ "$mode" = audit-check ]; then
-        # Record attention before inspection so an unknown chain or interrupted audit cannot report a fresh pass.
-        printf 'audit_result=attention\naudit_time=%s\n' "$(date +%s)" > "$LOCK/audit"; mv "$LOCK/audit" "$STATE/audit-result"
-    fi
     read_states
     target=$(choose "$CURRENT")
     for family in 4 6; do
@@ -240,6 +269,7 @@ case "$mode" in
         echo "rules$family=$(wc -l < "$LOCK/live$family.rules" | tr -d ' ')"
         echo "missing$family=$(wc -l < "$LOCK/live$family.missing" | tr -d ' ')"
         echo "preceding$family=$(cat "$LOCK/live$family.preceding")"
+        echo "placement$family=$(cat "$LOCK/live$family.placement")"
         if cmp -s "$LOCK/goal$family" "$LOCK/live$family.rules"; then echo "match$family=yes"; else echo "match$family=no"; fi
         # Use the same inspected snapshot; avoid an extra netfilter query per family.
         if grep -E '^(-P OUTPUT |\-A OUTPUT )' "$LOCK/live$family.all" > "$LOCK/output$family"; then
@@ -256,9 +286,6 @@ case "$mode" in
     fi
     if [ ! -e "$PENDING" ] && [ ! -e "$MODDIR/disable" ] && [ ! -e "$MODDIR/remove" ] && [ ! -s "$LOCK/live4.missing" ] && [ ! -s "$LOCK/live6.missing" ] && cmp -s "$LOCK/goal4" "$LOCK/live4.rules" && cmp -s "$LOCK/goal6" "$LOCK/live6.rules"; then integrity=pass; else integrity=attention; fi
     echo "integrity=$integrity"
-    if [ "$mode" = audit-check ]; then
-        printf 'audit_result=%s\naudit_time=%s\n' "$integrity" "$(date +%s)" > "$LOCK/audit"; mv "$LOCK/audit" "$STATE/audit-result"
-    fi
     exit 0;;
  backup)
     [ ! -e "$PENDING" ] || fail 'Resolve pending configuration first'

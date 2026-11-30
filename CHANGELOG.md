@@ -1,3 +1,10 @@
+## 2.3.0 Beta 2 (23002)
+
+- Distinguish exact AFWall+ predecessor from unknown placement, without claiming packet traversal.
+- Short structural periodic audit; skip network dump for manual audit/evidence only.
+- Monotonic worker heartbeat and coarse per-worker attempt/busy/error/elapsed counters.
+- Keep enforcement, polling intervals, recovery budgets and Core isolation unchanged.
+
 ## 2.3.0 Beta 1 (23001)
 
 - Local-only bounded structural evidence, with independent family results and no raw peer records.
