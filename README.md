@@ -2,15 +2,15 @@
 
 **Yooshastan Studios · Independent inbound firewall hardening for rooted Android**
 
-This branch is the **v2.2.0 (22100) unpublished final candidate**, based on the owner-accepted v2.1.0 Beta 1 on FolkPatch. The public stable release remains [v2.0.0](https://github.com/yooshastan/YS-Hardening/releases/tag/v2.0.0), with the stable update feed unchanged. Other root-manager environments have not been device-verified.
+2.3.0 (23100) is the stable-version candidate based on RC2, for which the owner reported 10/10 acceptance checks passed on FolkPatch. The public release and automatic update feed remain at [2.0.0](https://github.com/yooshastan/YS-Hardening/releases/tag/v2.0.0) until publication verification. Other root managers remain experimental.
 
-Read [ADVANCED-BETA.md](ADVANCED-BETA.md) before installing or using the optional lifecycle and firewall features. Preserve a compatible rollback configuration before enabling new fields. [COMPATIBILITY-BETA.md](COMPATIBILITY-BETA.md) describes the preceding v2.1 compatibility work. See [RC1 device acceptance](RC1-ACCEPTANCE.md) for the current release gates. For stable installation details see the [v2.0.0 documentation](https://github.com/yooshastan/YS-Hardening/tree/v2.0.0).
+- Home, Public Wi-Fi and Cellular profiles; trusted networks and local device service permissions.
+- Five-tab local WebUI; optional custom inbound restrictions and trusted-device exceptions under Settings > Advanced Firewall. Default protection does not require custom policies.
+- Local structural evidence, compatibility diagnostics, worker counters, activity and backup/restore.
+- Optional bounded recovery, non-blocking earlier boot and faster polling. No guarantee of continuous or pre-network protection.
+- No additional VPN slot, LSPosed requirement, cloud service, Core dependency, KPM or global OUTPUT/DNS/routing/SELinux mutation.
 
-- Home, Public Wi-Fi and Cellular profiles; multiple trusted networks and local device service permissions.
-- Scoped NEW inbound port policies and optional bounded integrity recovery.
-- Local module WebUI, timeline, compatibility diagnostics and backup/restore.
-- Optional non-blocking earlier boot and faster polling; no guarantee of continuous or pre-network protection.
-- No additional VPN slot, no LSPosed dependency, no cloud service, no global OUTPUT/DNS/routing/SELinux mutation.
+See [release notes](RELEASE-NOTES.md), [owner acceptance](ACCEPTANCE-2.3.0.md), [release procedure](RELEASING.md) and [advanced feature boundaries](ADVANCED-BETA.md). Preserve a known-good rollback ZIP and compatible local configuration. Stop Wonhee and install offline through a supported root manager, then reboot.
 
 ## Development
 
@@ -21,4 +21,4 @@ python3 tests/test_controller.py
 python3 tools/build.py
 ```
 
-Host simulations do not touch the host firewall and are not Android device tests. See the advanced beta guide for boundaries and test requirements. Source license: Apache-2.0 (see LICENSE). Do not publish this candidate or advance the stable update manifest until final device acceptance and public asset verification.
+Host simulations do not touch the host firewall and are not Android device tests. Owner-reported no noticeable regression is not a quantitative battery/CPU measurement. Source license: Apache-2.0 (see LICENSE).
