@@ -144,7 +144,7 @@ class Controller(unittest.TestCase):
     before=[(self.root/f'rules{f}').read_bytes() for f in (4,6)]
     state={p.name:p.read_bytes() for p in self.state.iterdir() if p.is_file()}
     out=self.runctl('evidence',script='webui.sh')
-    for line in ('schema=ys-local-evidence-1','core=not-connected','packet_behavior=not-tested','ipv4=match','ipv6=match','structural_result=match'):
+    for line in ('schema=ys-local-evidence-2','core=not-connected','packet_behavior=not-tested','ipv4=match','ipv6=match','structural_result=match'):
         self.assertIn(line+'\n',out)
     for secret in ('192.168.1.20','8080','YS_AFW_IN','device4=','grant4='):
         self.assertNotIn(secret,out)
@@ -158,10 +158,30 @@ class Controller(unittest.TestCase):
     out=self.runctl('evidence');self.assertIn('ipv6=unknown\n',out);self.assertIn('structural_result=attention\n',out);self.assertEqual(old,p.read_bytes())
  def test_local_evidence_placement_and_disable(self):
     self.runctl('apply');p=self.root/'rules4';lines=p.read_text().splitlines();lines.insert(2,'-A INPUT -j afwall-input');p.write_text('\n'.join(lines)+'\n')
-    out=self.runctl('evidence');self.assertIn('placement4=preceding-rules\n',out);self.assertIn('structural_result=attention\n',out)
+    out=self.runctl('evidence');self.assertIn('placement4=afwall-before\n',out);self.assertIn('structural_result=attention\n',out)
     self.runctl('stop');out=self.runctl('evidence');self.assertIn('enabled=no\n',out);self.assertIn('ipv4=absent\n',out);self.assertIn('structural_result=attention\n',out)
  def test_evidence_no_initial_config(self):
     self.runctl('evidence',ok=False);self.assertFalse((self.state/'config').exists())
+
+ def test_placement_unknown_and_afwall_not_enforcement(self):
+    self.runctl('apply')
+    p=self.root/'rules4';lines=p.read_text().splitlines();lines.insert(2,'-A INPUT -j afwall-input');p.write_text('\n'.join(lines)+'\n')
+    out=self.runctl('evidence');self.assertIn('placement4=afwall-before\n',out);self.assertIn('structural_result=attention\n',out);self.assertIn('packet_behavior=not-tested\n',out)
+    lines.insert(2,'-A INPUT -j ACCEPT');p.write_text('\n'.join(lines)+'\n')
+    out=self.runctl('evidence');self.assertIn('placement4=preceding-rules\n',out);self.assertIn('structural_result=attention\n',out)
+ def test_fast_audit_matches_status_without_mutation(self):
+    self.runctl('apply');self.runctl('device','add','192.168.1.20')
+    before=[(self.root/f'rules{f}').read_bytes() for f in (4,6)]
+    out=self.runctl('audit-check');self.assertIn('integrity=pass',out);self.assertNotIn('device4=',out)
+    self.assertEqual(before,[(self.root/f'rules{f}').read_bytes() for f in (4,6)])
+    self.drop_hook(6);self.assertIn('integrity=attention',self.runctl('audit-check'));self.assertIn('integrity=attention',self.runctl('status'))
+ def test_worker_metrics_counts_and_elapsed(self):
+    lock=self.root/'metrics';lock.mkdir()
+    command='. "$1"; uptime_s(){ printf "10\\n"; }; heartbeat; metric_begin; uptime_s(){ printf "12\\n"; }; metric_end 75; metric_begin; metric_end 1; metric_begin; metric_end 0'
+    env=dict(self.env,LOCK=str(lock))
+    subprocess.run(['/bin/sh','-c',command,'metrics',str(self.m/'worker-metrics.sh')],env=env,check=True)
+    self.assertEqual((lock/'heartbeat-uptime').read_text(),'10\n')
+    self.assertEqual((lock/'metrics').read_text(),'3 1 1 2\n')
 
 class ManagerCompatibility(unittest.TestCase):
  def setUp(self):
