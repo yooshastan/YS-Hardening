@@ -149,12 +149,13 @@ restore(){ (
 record(){ printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$STATE/activity.log"; tail -n 100 "$STATE/activity.log" > "$STATE/.activity"; mv "$STATE/.activity" "$STATE/activity.log"; }
 start_monitor(){ /system/bin/sh "$MODDIR/monitor.sh" </dev/null >/dev/null 2>&1 & }
 start_audit(){ /system/bin/sh "$MODDIR/audit.sh" </dev/null >/dev/null 2>&1 & }
-[ "$mode" = early-apply ] || network_observe
+[ "$mode" = early-apply ] || [ "$mode" = evidence ] || network_observe
 # Local snapshot only; deliberately not a Core protocol, token or transport.
 # Never output peer addresses, rule text, configuration hashes or raw errors.
 if [ "$mode" = evidence ]; then
     start=$(awk 'NR==1 && $1~/^[0-9]+[.][0-9]+$/{print int($1);exit}' /proc/uptime 2>/dev/null || :)
     [ -n "$start" ] || start=unknown
+    network_observe
     target=$(choose "$CURRENT")
     echo 'schema=ys-local-evidence-1'
     echo 'source=local-controller'

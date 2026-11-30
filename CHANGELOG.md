@@ -1,3 +1,10 @@
+## 2.3.0 Beta 1 (23001)
+
+- Local-only bounded structural evidence, with independent family results and no raw peer records.
+- Reuse existing firewall snapshot for compatibility anchors; no policy or recovery change.
+- WebUI distinguishes structural match from tested packet behavior.
+- Four regression tests; Core integration disabled.
+
 # v2.2.0 (22100) — unpublished final candidate
 
 - Final version labels and documentation; no enforcement logic changes from RC1.
