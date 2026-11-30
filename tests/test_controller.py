@@ -230,4 +230,22 @@ class ManagerCompatibility(unittest.TestCase):
     self.assertEqual(subprocess.run(['/bin/sh',str(self.module/'boot-completed.sh')],env=self.env,timeout=5).returncode,0)
     p.write_text('#!/bin/sh\nexit 1\n');self.assertEqual(subprocess.run(['/bin/sh',str(self.module/'boot-completed.sh')],env=self.env,timeout=5).returncode,1)
 
+
+class QualificationCollector(unittest.TestCase):
+ def setUp(self):
+    import importlib.util
+    spec=importlib.util.spec_from_file_location("qualify_beta2",ROOT/"tools"/"qualify_beta2.py")
+    self.q=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.q)
+ def test_qualification_allowlist(self):
+    values,bad=self.q.select_fields("version=2.3.0-beta2\nmode=auto\ndevice4=192.168.1.2\nmode=manual\n",self.q.STATUS)
+    self.assertEqual(values,{"version":"2.3.0-beta2"});self.assertEqual(bad,["mode"])
+ def test_qualification_evidence_not_packet_proof(self):
+    fields=dict(schema="ys-local-evidence-2",source="local-controller",core="not-connected",packet_behavior="not-tested",enabled="yes",pending="no",ipv4="match",ipv6="match",placement4="afwall-before",placement6="afwall-before",start_uptime_s="10",end_uptime_s="13",structural_result="attention",coverage="owned-rules-only",placement_does_not_prove_traversal="yes")
+    self.assertTrue(self.q.evidence_ok(fields));fields["placement6"]="preceding-rules";self.assertFalse(self.q.evidence_ok(fields));fields["placement6"]="afwall-before";fields["end_uptime_s"]="41";self.assertFalse(self.q.evidence_ok(fields))
+ def test_qualification_worker_delta(self):
+    before=dict(monitor_attempts="10",monitor_busy="2",monitor_errors="0",monitor_elapsed_s="15")
+    after=dict(monitor_attempts="12",monitor_busy="3",monitor_errors="0",monitor_elapsed_s="18")
+    self.assertEqual(self.q.worker_delta(before,after,"monitor"),dict(attempts=2,busy=1,errors=0,elapsed_s=3))
+    self.assertIsNone(self.q.worker_delta(after,before,"monitor"))
+
 if __name__=='__main__': unittest.main(verbosity=2)
