@@ -8,7 +8,7 @@ export PATH
 STATE=/data/adb/ys_hardening_state
 LOCK=/dev/.ys-hardening-audit
 mkdir "$LOCK" 2>/dev/null || exit 0
-trap 'rm -f "$LOCK/heartbeat" "$LOCK/heartbeat-uptime" "$LOCK/metrics" "$LOCK/.metrics" "$LOCK/pid" "$LOCK/repair-result"; rmdir "$LOCK"' EXIT
+trap 'rm -f "$LOCK/heartbeat" "$LOCK/heartbeat-uptime" "$LOCK/metrics" "$LOCK/.metrics" "$LOCK/epoch" "$LOCK/pid" "$LOCK/repair-result"; rmdir "$LOCK"' EXIT
 trap 'exit 0' HUP INT TERM
 printf '%s\n' "$" > "$LOCK/pid"
 . "$MODDIR/worker-metrics.sh"

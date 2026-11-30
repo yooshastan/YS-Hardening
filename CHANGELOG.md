@@ -1,3 +1,8 @@
+## 2.3.0 RC1 (23090)
+
+- Consolidated qualification candidate: reuse exact generated read-side targets, invalidate previous audit before config checks, worker lifetime markers and device elapsed benchmark. No change to enforcement, recovery policy or polling intervals.
+- User reports Beta 2 trouble-free; packet enforcement and sustained resource acceptance pending.
+
 ## 2.3.0 Beta 2 (23002)
 
 - Distinguish exact AFWall+ predecessor from unknown placement, without claiming packet traversal.

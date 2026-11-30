@@ -183,6 +183,13 @@ class Controller(unittest.TestCase):
     self.assertEqual((lock/'heartbeat-uptime').read_text(),'10\n')
     self.assertEqual((lock/'metrics').read_text(),'3 1 1 2\n')
 
+ def test_audit_invalid_config_invalidates_old_pass(self):
+    self.runctl('apply');self.runctl('audit-check')
+    self.assertIn('audit_result=pass',(self.state/'audit-result').read_text())
+    (self.state/'config').write_text('invalid\n')
+    self.runctl('audit-check',ok=False)
+    self.assertIn('audit_result=attention',(self.state/'audit-result').read_text())
+
 class ManagerCompatibility(unittest.TestCase):
  def setUp(self):
     self.temp=tempfile.TemporaryDirectory();self.root=pathlib.Path(self.temp.name)
@@ -247,5 +254,25 @@ class QualificationCollector(unittest.TestCase):
     after=dict(monitor_attempts="12",monitor_busy="3",monitor_errors="0",monitor_elapsed_s="18")
     self.assertEqual(self.q.worker_delta(before,after,"monitor"),dict(attempts=2,busy=1,errors=0,elapsed_s=3))
     self.assertIsNone(self.q.worker_delta(after,before,"monitor"))
+
+
+class ReleaseQualification(unittest.TestCase):
+ def test_rc_worker_epoch_and_device_timing(self):
+    import importlib.util
+    spec=importlib.util.spec_from_file_location("qualify_rc1",ROOT/"tools"/"qualify_rc1.py")
+    q=importlib.util.module_from_spec(spec);spec.loader.exec_module(q)
+    self.assertEqual(q.device_elapsed(dict(device_start="10.12",device_end="12.90")),2.78)
+    self.assertIsNone(q.device_elapsed(dict(device_start="12.90",device_end="10.12")))
+    self.assertIsNone(q.device_elapsed({}))
+    a=dict(monitor_epoch="one",monitor_attempts="10",monitor_busy="1",monitor_errors="0",monitor_elapsed_s="20")
+    b=dict(a,monitor_attempts="11",monitor_elapsed_s="22")
+    self.assertEqual(q.worker_delta(a,b,"monitor"),dict(attempts=1,busy=0,errors=0,elapsed_s=2))
+    b["monitor_epoch"]="two";self.assertIsNone(q.worker_delta(a,b,"monitor"))
+ def test_rc_collector_version(self):
+    import importlib.util
+    spec=importlib.util.spec_from_file_location("qualify_rc1",ROOT/"tools"/"qualify_rc1.py")
+    q=importlib.util.module_from_spec(spec);spec.loader.exec_module(q)
+    self.assertEqual(q.select_fields("version=2.3.0-rc1\n",q.STATUS)[0],{"version":"2.3.0-rc1"})
+    self.assertEqual(q.select_fields("version=2.3.0-beta2\n",q.STATUS)[1],["version"])
 
 if __name__=='__main__': unittest.main(verbosity=2)

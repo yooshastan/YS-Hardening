@@ -1,4 +1,4 @@
-# YS Hardening 2.3.0 Beta 2 — release candidate for final acceptance
+# YS Hardening 2.3.0 RC1 — release candidate for final acceptance
 
 Version code 22100. This unpublished package contains the RC1 enforcement and configuration logic unchanged, with final version labels and updated documentation.
 
