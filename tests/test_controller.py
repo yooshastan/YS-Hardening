@@ -275,4 +275,37 @@ class ReleaseQualification(unittest.TestCase):
     self.assertEqual(q.select_fields("version=2.3.0-rc1\n",q.STATUS)[0],{"version":"2.3.0-rc1"})
     self.assertEqual(q.select_fields("version=2.3.0-beta2\n",q.STATUS)[1],["version"])
 
+
+class FinalWebUI(unittest.TestCase):
+ def test_five_tabs_and_advanced_controls_preserved(self):
+    from html.parser import HTMLParser
+    class Markup(HTMLParser):
+        def __init__(self):
+            super().__init__();self.ids=[];self.pages=[];self.controls={};self.in_advanced=False
+        def handle_starttag(self,tag,attrs):
+            attrs=dict(attrs)
+            if 'id' in attrs:self.ids.append(attrs['id'])
+            if 'data-page' in attrs:self.pages.append(attrs['data-page'])
+            if attrs.get('id')=='advancedFirewall':self.in_advanced=True
+            if self.in_advanced and 'id' in attrs:self.controls[attrs['id']]=attrs
+        def handle_endtag(self,tag):
+            if tag=='article' and self.in_advanced:self.in_advanced=False
+    html=(MODULE/'webroot'/'index.html').read_text()
+    p=Markup();p.feed(html)
+    self.assertEqual(p.pages,['status','profiles','devices','activity','settings'])
+    self.assertEqual(len(p.ids),len(set(p.ids)))
+    self.assertNotIn('policies',p.ids)
+    self.assertTrue({'policyProfile','policyIface','policyProto','policyPort','policyAdd','policyList','grantAddress','grantProto','grantPort','grantAdd','grantList','policySummary'}<=p.controls.keys())
+    for id in ('policyPort','grantPort'):
+        self.assertEqual(p.controls[id]['min'],'1024');self.assertEqual(p.controls[id]['max'],'65535')
+    self.assertIn('<article id="advancedFirewall"><details>',html)
+    self.assertIn('Default protection works without custom policies.',html)
+    self.assertLess(html.index('<section id="settings"'),html.index('id="advancedFirewall"'))
+ def test_rc2_collector_version(self):
+    import importlib.util
+    spec=importlib.util.spec_from_file_location("qualify_rc2",ROOT/"tools"/"qualify_rc2.py")
+    q=importlib.util.module_from_spec(spec);spec.loader.exec_module(q)
+    self.assertEqual(q.select_fields("version=2.3.0-rc2\n",q.STATUS)[0],{"version":"2.3.0-rc2"})
+    self.assertEqual(q.select_fields("version=2.3.0-rc1\n",q.STATUS)[1],["version"])
+
 if __name__=='__main__': unittest.main(verbosity=2)

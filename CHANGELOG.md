@@ -1,3 +1,9 @@
+## 2.3.0 RC2 (23091)
+
+- Five primary tabs; advanced inbound firewall controls moved into a collapsed Settings section with clearer explanations and empty states.
+- Existing policies, command allowlists, profile behavior, rule templates and enforcement unchanged; version metadata updated.
+- Owner reports RC1 functions and settings working; formal packet, rollback and resource qualification remain open. No Core activation.
+
 ## 2.3.0 RC1 (23090)
 
 - Consolidated qualification candidate: reuse exact generated read-side targets, invalidate previous audit before config checks, worker lifetime markers and device elapsed benchmark. No change to enforcement, recovery policy or polling intervals.
