@@ -308,4 +308,17 @@ class FinalWebUI(unittest.TestCase):
     self.assertEqual(q.select_fields("version=2.3.0-rc2\n",q.STATUS)[0],{"version":"2.3.0-rc2"})
     self.assertEqual(q.select_fields("version=2.3.0-rc1\n",q.STATUS)[1],["version"])
 
+
+class StablePackaging(unittest.TestCase):
+ def test_stable_version_consistency(self):
+    import importlib.util
+    props=dict(line.split('=',1) for line in (MODULE/'module.prop').read_text().splitlines() if '=' in line)
+    self.assertEqual((props['version'],props['versionCode']),('2.3.0','23100'))
+    self.assertIn("version=2.3.0'",(MODULE/'control.sh').read_text())
+    self.assertIn("YS-Hardening-v2.3.0.zip",(ROOT/'tools'/'build.py').read_text())
+    spec=importlib.util.spec_from_file_location("qualify_stable",ROOT/"tools"/"qualify_stable.py")
+    q=importlib.util.module_from_spec(spec);spec.loader.exec_module(q)
+    self.assertEqual(q.select_fields("version=2.3.0\n",q.STATUS)[0],{"version":"2.3.0"})
+    self.assertEqual(q.select_fields("version=2.3.0-rc2\n",q.STATUS)[1],["version"])
+
 if __name__=='__main__': unittest.main(verbosity=2)

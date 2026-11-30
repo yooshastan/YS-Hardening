@@ -1,3 +1,9 @@
+## 2.3.0 (23100)
+
+- Promote owner-accepted RC2 behavior to stable-version packaging; no enforcement or configuration changes.
+- 10/10 owner-reported RC2 acceptance checks passed. See ACCEPTANCE-2.3.0.md for scope and limitations.
+- YS Core and Kernel Tunes integration remain separate, optional future work.
+
 ## 2.3.0 RC2 (23091)
 
 - Five primary tabs; advanced inbound firewall controls moved into a collapsed Settings section with clearer explanations and empty states.
