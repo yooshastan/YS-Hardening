@@ -2,6 +2,18 @@
 
 **Yooshastan Studios · Independent inbound firewall hardening for rooted Android**
 
+## Project intent and experimental status — 2026-11-30
+
+YS Hardening is a standalone practical experiment in narrowly scoped inbound filtering on rooted Android, not a replacement for AFWall+, an additional VPN, or a required component of the studio ecosystem. The existing controller, configuration, release history and device-specific acceptance remain intact. If AFWall+ or the platform already meets a user's needs, there is no reason to install an additional module merely for ecosystem integration.
+
+The useful question is whether this module's own inbound discovery restrictions, local trust profiles or optional diagnostics offer an incremental benefit over an otherwise identical setup. The [2.3.0 RC2 acceptance record](https://github.com/yooshastan/YS-Hardening/blob/research/kernel-tunes-telemetry-230/ACCEPTANCE-2.3.0.md) documents ten owner-reported passing checks on FolkPatch, including IPv4/IPv6 integrity, controlled restriction/restoration and AFWall+/Wonhee coexistence. This supports tested functionality, not universal compatibility, additional security effectiveness, continuous leak protection or quantitative performance improvement. Public release status is distinct from candidate acceptance.
+
+Kernel Tunes telemetry research is suspended. Do not enable new collection, add a Core/KPM dependency, expand firewall ownership, or delay independent app releases for integration. Preserve historical research branches and local evidence. No cloud collection or data monetization is an active project goal.
+
+If further investigation is requested, test a specific question on the owner's device: compare the same AFWall+/Wonhee setup with and without the relevant owned inbound policy, use controlled non-sensitive traffic, verify expected allow/deny and restoration, and document limitations. Only retain additional complexity if it solves a real problem. No broad automatic tuning or new privileged service is needed.
+
+The original version-specific documentation below is retained as historical and operational context; it is not a claim that every branch or later candidate has been publicly released.
+
 YS Hardening is a standalone, systemless APatch/FolkPatch module designed to coexist with AFWall+ application permissions and Wonhee VPN. It manages only its exact-owned `YS_AFW_IN` IPv4/IPv6 filter chains and three INPUT hooks per family. No global OUTPUT policies, DNS, routing, SELinux or third-party firewall chains are modified by its controller.
 
 ## Status
