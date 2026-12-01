@@ -1,0 +1,16 @@
+name: Kernel Tunes 2.3.0 worker telemetry host tests
+on:
+  push:
+    branches: [research/kernel-tunes-telemetry-230]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tests -p 'test_research_worker*.py' -v
+      - name: Check fixed remote shell syntax
+        run: |
+          python3 -c 'import sys; sys.path.insert(0,"tools"); from research_worker_cpu import REMOTE; print(REMOTE)' | sh -n
