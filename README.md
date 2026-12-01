@@ -1,4 +1,6 @@
-# YS Hardening
+# YS Hardening — Experimental research
+
+> **EXPERIMENTAL — not an active consumer product.** Development is on hold except for narrowly scoped, evidence-driven experiments. No app requires this project; existing source, releases and historical results are preserved. It is not part of the public studio product lineup.
 
 **Yooshastan Studios · Independent inbound firewall hardening for rooted Android**
 
